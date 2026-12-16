@@ -48,7 +48,18 @@ jobs:
       - name: Build Debug APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          set -o pipefail
+          ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" --stacktrace 2>&1 | tee gradle_build.log
+
+      - name: Publish failure details to Summary
+        if: failure()
+        run: |
+          {
+            echo "### Gradle Build Error"
+            echo '```'
+            tail -n 60 gradle_build.log 2>/dev/null || echo "No gradle_build.log found"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
