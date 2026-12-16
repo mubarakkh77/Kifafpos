@@ -104,10 +104,13 @@ private tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-private fun Context.defaultWebClientId(): String? =
-    runCatching { getString(R.string.default_web_client_id) }
+private fun Context.defaultWebClientId(): String? {
+    val resourceId = resources.getIdentifier("default_web_client_id", "string", packageName)
+    if (resourceId == 0) return null
+    return runCatching { getString(resourceId) }
         .getOrNull()
         ?.takeIf { it.isNotBlank() }
+}
 
 internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     trySend(currentUser)
