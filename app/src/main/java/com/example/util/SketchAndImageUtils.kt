@@ -62,8 +62,10 @@ object SketchAndImageUtils {
         val custom = fileToDataUri(logoPath)
         if (custom.isNotEmpty()) return custom
         return runCatching {
-            val bytes = context.resources.openRawResource(R.drawable.kifaf_brand_logo).use { it.readBytes() }
-            "data:image/png;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}"
+            val bmp = BitmapFactory.decodeResource(context.resources, R.drawable.kifaf_brand_logo) ?: return ""
+            val out = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            "data:image/png;base64,${Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)}"
         }.getOrDefault("")
     }
 

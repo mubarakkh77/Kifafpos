@@ -50,6 +50,22 @@ object KotNotificationHelper {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    private fun postSafely(context: Context, notificationId: Int, notification: Notification): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        return try {
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
+            true
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val mgr = runCatching {
@@ -197,12 +213,11 @@ object KotNotificationHelper {
             .setContentIntent(pendingIntent)
             .build()
 
-        runCatching {
-            NotificationManagerCompat.from(context).notify(
-                ("KOT_${order.invoiceNo}").hashCode(),
-                notification
-            )
-        }
+        postSafely(
+            context = context,
+            notificationId = ("KOT_${order.invoiceNo}").hashCode(),
+            notification = notification
+        )
     }
 
     fun showDueDateNotification(context: Context, dueInfo: OrderDueInfo) {
@@ -244,12 +259,11 @@ object KotNotificationHelper {
             .setContentIntent(pendingIntent)
             .build()
 
-        runCatching {
-            NotificationManagerCompat.from(context).notify(
-                ("DUE_${order.invoiceNo}").hashCode(),
-                notification
-            )
-        }
+        postSafely(
+            context = context,
+            notificationId = ("DUE_${order.invoiceNo}").hashCode(),
+            notification = notification
+        )
     }
 
     fun showIntercomNotification(
@@ -294,12 +308,11 @@ object KotNotificationHelper {
             .setContentIntent(pendingIntent)
             .build()
 
-        runCatching {
-            NotificationManagerCompat.from(context).notify(
-                ("IC_$callId").hashCode(),
-                notification
-            )
-        }
+        postSafely(
+            context = context,
+            notificationId = ("IC_$callId").hashCode(),
+            notification = notification
+        )
     }
 
     fun showTestLockScreenNotification(context: Context): Boolean {
@@ -330,9 +343,10 @@ object KotNotificationHelper {
             .setContentIntent(pendingIntent)
             .build()
 
-        return runCatching {
-            NotificationManagerCompat.from(context).notify(9091, notification)
-            true
-        }.getOrDefault(false)
+        return postSafely(
+            context = context,
+            notificationId = 9091,
+            notification = notification
+        )
     }
 }
