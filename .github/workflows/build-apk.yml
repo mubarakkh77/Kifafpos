@@ -13,11 +13,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Prepare debug keystore for Google Sign-In
         run: |
@@ -28,8 +31,12 @@ jobs:
       - name: Accept Android SDK licenses
         run: |
           SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          if [ -n "$SDK_DIR" ] && [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          if [ -n "$SDK_DIR" ]; then
+            for mgr in "$SDK_DIR"/cmdline-tools/*/bin/sdkmanager; do
+              if [ -x "$mgr" ]; then
+                yes | "$mgr" --licenses > /dev/null 2>&1 || true
+              fi
+            done
           fi
 
       - name: Setup Gradle
@@ -38,7 +45,7 @@ jobs:
       - name: Build Debug APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
