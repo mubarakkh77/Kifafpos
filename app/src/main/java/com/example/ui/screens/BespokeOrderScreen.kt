@@ -78,6 +78,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -169,7 +170,7 @@ fun BespokeOrderScreen(
     searchPastCustomers: (String) -> List<CustomerProfile>,
     onApplyPastCustomer: (CustomerProfile) -> Unit,
     onApplyPastPiece: (BespokeAbayaItem, Boolean) -> Unit,
-    onUpdateMeta: (customerName: String?, mobile: String?, staffName: String?, deliveryDate: String?, advancePaid: String?) -> Unit,
+    onUpdateMeta: (customerName: String?, mobile: String?, staffName: String?, deliveryDate: String?, advancePaid: String?, advancePayMode: String?) -> Unit,
     onUpdateAbaya: (Int, (BespokeAbayaItem) -> BespokeAbayaItem) -> Unit,
     onApplyModel: (Int, ProductEntity) -> Unit,
     onUploadRefPhoto: (Int, Uri) -> Unit,
@@ -245,14 +246,14 @@ fun BespokeOrderScreen(
                             )
                         }
                         if (isVip) {
-                            Surface(shape = RoundedCornerShape(999.dp), color = AmberSoft) {
+                            Surface(shape = RoundedCornerShape(999.dp), color = kc.amberSoft) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    Icon(Icons.Default.Star, contentDescription = null, tint = AmberHighlight, modifier = Modifier.size(12.dp))
-                                    Text("Loyal VIP", fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color(0xFF92400E))
+                                    Icon(Icons.Default.Star, contentDescription = null, tint = kc.amber, modifier = Modifier.size(12.dp))
+                                    Text("Loyal VIP", fontSize = 10.sp, fontWeight = FontWeight.Black, color = kc.amberOnSoft)
                                 }
                             }
                         }
@@ -382,7 +383,7 @@ fun BespokeOrderScreen(
                 ) {
                     OutlinedTextField(
                         value = draft.customerName,
-                        onValueChange = { onUpdateMeta(it, null, null, null, null) },
+                        onValueChange = { onUpdateMeta(it, null, null, null, null, null) },
                         label = { Text("Customer Name *") },
                         placeholder = { Text("e.g. Sheikha Mariam") },
                         singleLine = true,
@@ -390,7 +391,7 @@ fun BespokeOrderScreen(
                     )
                     OutlinedTextField(
                         value = draft.mobile,
-                        onValueChange = { onUpdateMeta(null, it, null, null, null) },
+                        onValueChange = { onUpdateMeta(null, it, null, null, null, null) },
                         label = { Text("WhatsApp / Mobile *") },
                         placeholder = { Text("050 123 4567") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -423,7 +424,7 @@ fun BespokeOrderScreen(
                                 DropdownMenuItem(
                                     text = { Text(st.name) },
                                     onClick = {
-                                        onUpdateMeta(null, null, st.name, null, null)
+                                        onUpdateMeta(null, null, st.name, null, null, null)
                                         staffMenuOpen = false
                                     }
                                 )
@@ -433,7 +434,7 @@ fun BespokeOrderScreen(
 
                     OutlinedTextField(
                         value = draft.deliveryDate,
-                        onValueChange = { onUpdateMeta(null, null, null, it, null) },
+                        onValueChange = { onUpdateMeta(null, null, null, it, null, null) },
                         label = { Text("Due Date (YYYY-MM-DD)") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -518,17 +519,20 @@ fun BespokeOrderScreen(
         ) {
             OutlinedButton(
                 onClick = { onAddAbaya(false) },
-                border = BorderStroke(1.dp, GoldDark),
+                border = BorderStroke(1.dp, kc.goldText),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Default.Add, contentDescription = null, tint = GoldDark, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Add, contentDescription = null, tint = kc.goldText, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Add Blank Abaya", color = GoldDark, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Add Blank Abaya", color = kc.goldText, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Button(
                 onClick = { onAddAbaya(true) },
-                colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                    contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                ),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 modifier = Modifier.weight(1f)
             ) {
@@ -560,7 +564,7 @@ fun BespokeOrderScreen(
                 ) {
                     OutlinedTextField(
                         value = draft.advancePaidInput,
-                        onValueChange = { onUpdateMeta(null, null, null, null, it) },
+                        onValueChange = { onUpdateMeta(null, null, null, null, it, null) },
                         label = { Text("Advance Paid (AED)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -572,6 +576,51 @@ fun BespokeOrderScreen(
                         valueColor = if (balanceDue > 0) kc.crimson else kc.emerald,
                         modifier = Modifier.weight(1f)
                     )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "ADVANCE VIA:",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Black,
+                        color = kc.textMuted
+                    )
+                    listOf("Cash", "Card", "Transfer").forEach { mode ->
+                        val selected = draft.advancePayMode.equals(mode, ignoreCase = true)
+                        val activeBg = when (mode) {
+                            "Cash" -> EmeraldSuccess
+                            "Card" -> AtelierBlue
+                            else -> if (kc.isDark) BurnishedGold else GoldDark
+                        }
+                        val activeText = if (mode == "Transfer" && kc.isDark) NavyObsidian else PureWhite
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onUpdateMeta(null, null, null, null, null, mode) }
+                                .testTag("bespoke_adv_mode_${mode.lowercase()}"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) activeBg else kc.subtleBg,
+                            border = BorderStroke(1.2.dp, if (selected) activeBg else kc.slateBorder)
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = mode,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = if (selected) activeText else kc.textPrimary
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Button(
@@ -812,7 +861,7 @@ private fun BespokeAbayaCard(
                 DropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false }) {
                     if (bespokeAbayaModels.isEmpty()) {
                         DropdownMenuItem(
-                            text = { Text("No Abaya models in catalog", color = MutedSlate) },
+                            text = { Text("No Abaya models in catalog", color = kc.textMuted) },
                             onClick = { modelMenuOpen = false }
                         )
                     } else {
@@ -1114,7 +1163,10 @@ private fun BespokeAbayaCard(
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Button(
                                         onClick = { takePhotoWithPermission("ref") },
-                                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                                            contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                                        ),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                         modifier = Modifier.testTag("ref_photo_camera_btn_${index}")
                                     ) {
@@ -1137,7 +1189,7 @@ private fun BespokeAbayaCard(
                                 }
                                 if (ab.photoPath.isNotBlank()) {
                                     TextButton(onClick = { onUpdate { it.copy(photoPath = "") } }) {
-                                        Text("Clear Photo", color = CrimsonError, fontSize = 11.5.sp)
+                                        Text("Clear Photo", color = kc.crimson, fontSize = 11.5.sp)
                                     }
                                 }
                             }
@@ -1341,7 +1393,10 @@ private fun BespokeAbayaCard(
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Button(
                                         onClick = { takePhotoWithPermission("work") },
-                                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                                            contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                                        ),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                         modifier = Modifier.testTag("work_photo_camera_btn_${index}")
                                     ) {
@@ -1365,7 +1420,7 @@ private fun BespokeAbayaCard(
                                 }
                                 if (ab.workPhotoPath.isNotBlank()) {
                                     TextButton(onClick = { onUpdate { it.copy(workPhotoPath = "") } }) {
-                                        Text("Clear Work Photo", color = CrimsonError, fontSize = 11.5.sp)
+                                        Text("Clear Work Photo", color = kc.crimson, fontSize = 11.5.sp)
                                     }
                                 }
                             }
@@ -1405,7 +1460,10 @@ private fun BespokeAbayaCard(
                             newWorkOptionInput = ""
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                        contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                    ),
                     modifier = Modifier.testTag("confirm_add_work_tick_btn")
                 ) {
                     Text("Add & Select", fontWeight = FontWeight.Bold)
@@ -1516,7 +1574,7 @@ private fun InteractiveSketchPad(
                     .align(Alignment.CenterHorizontally)
                     .clip(RoundedCornerShape(8.dp))
                     .background(PureWhite)
-                    .border(1.dp, SlateBorder, RoundedCornerShape(8.dp))
+                    .border(1.dp, kc.slateBorder, RoundedCornerShape(8.dp))
                     .pointerInput(selectedTool, penWidth) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -1584,7 +1642,7 @@ private fun InteractiveSketchPad(
                         enabled = strokes.isNotEmpty(),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        Text("Clear", fontSize = 11.5.sp, color = CrimsonError, maxLines = 1, softWrap = false)
+                        Text("Clear", fontSize = 11.5.sp, color = kc.crimson, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -1873,7 +1931,10 @@ private fun FullScreenSketchDialog(
                             }
                             Button(
                                 onClick = onClose,
-                                colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                                    contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                                ),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 shape = RoundedCornerShape(8.dp)
                             ) {

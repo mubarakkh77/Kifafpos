@@ -2,6 +2,7 @@ package com.example.util
 
 import android.content.Context
 import android.os.Build
+import com.example.cloud.DEFAULT_KIFAF_COMPANY_ID
 import com.example.data.AppAccessRecord
 import com.example.data.CustomerCallRecord
 import com.example.data.DEFAULT_WORK_TICK_OPTIONS
@@ -13,6 +14,15 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+private fun normalizeTenantScopeKey(companyId: String): String {
+    val clean = companyId.trim().ifBlank { "default" }
+    return clean.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+}
+
+private fun allowLegacyUnscopedFallback(companyId: String): Boolean {
+    return companyId.trim() == DEFAULT_KIFAF_COMPANY_ID
+}
 
 enum class DueUrgency {
     OVERDUE,
@@ -62,10 +72,15 @@ object WeeklyReminderStore {
     private const val PREF_NAME = "kifaf_weekly_reminders"
     private const val KEY_RECORDS = "records_json"
 
-    fun getMap(context: Context): Map<String, WeeklyReminderRecord> {
-        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_RECORDS, null).orEmpty()
-        if (raw.isBlank()) return emptyMap()
+    private fun keyForCompany(companyId: String): String =
+        "records_${normalizeTenantScopeKey(companyId)}"
+
+    fun getMap(context: Context, companyId: String = "default"): Map<String, WeeklyReminderRecord> {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val scopedKey = keyForCompany(companyId)
+        val raw = prefs.getString(scopedKey, null)
+            ?: if (allowLegacyUnscopedFallback(companyId)) prefs.getString(KEY_RECORDS, null) else null
+        if (raw.isNullOrBlank()) return emptyMap()
         return runCatching {
             val obj = JSONObject(raw)
             buildMap {
@@ -83,7 +98,11 @@ object WeeklyReminderStore {
         }.getOrDefault(emptyMap())
     }
 
-    fun saveMap(context: Context, map: Map<String, WeeklyReminderRecord>) {
+    fun saveMap(
+        context: Context,
+        map: Map<String, WeeklyReminderRecord>,
+        companyId: String = "default"
+    ) {
         val obj = JSONObject()
         map.forEach { (inv, rec) ->
             obj.put(
@@ -96,30 +115,31 @@ object WeeklyReminderStore {
         }
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_RECORDS, obj.toString())
+            .putString(keyForCompany(companyId), obj.toString())
             .apply()
     }
 
     fun recordReminderSent(
         context: Context,
         invoiceNo: String,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        companyId: String = "default"
     ): Map<String, WeeklyReminderRecord> {
         val key = invoiceNo.trim()
-        if (key.isEmpty()) return getMap(context)
-        val current = getMap(context).toMutableMap()
+        if (key.isEmpty()) return getMap(context, companyId)
+        val current = getMap(context, companyId).toMutableMap()
         val prev = current[key]
         current[key] = WeeklyReminderRecord(
             lastSentMillis = nowMillis,
             count = (prev?.count ?: 0) + 1
         )
-        saveMap(context, current)
+        saveMap(context, current, companyId)
         return current
     }
 
-    fun exportJsonObject(context: Context): JSONObject {
+    fun exportJsonObject(context: Context, companyId: String = "default"): JSONObject {
         val obj = JSONObject()
-        getMap(context).forEach { (inv, rec) ->
+        getMap(context, companyId).forEach { (inv, rec) ->
             obj.put(
                 inv,
                 JSONObject().apply {
@@ -131,9 +151,9 @@ object WeeklyReminderStore {
         return obj
     }
 
-    fun importJsonObject(context: Context, obj: JSONObject?) {
+    fun importJsonObject(context: Context, obj: JSONObject?, companyId: String = "default") {
         if (obj == null) return
-        val merged = getMap(context).toMutableMap()
+        val merged = getMap(context, companyId).toMutableMap()
         val keys = obj.keys()
         while (keys.hasNext()) {
             val key = keys.next()
@@ -148,7 +168,7 @@ object WeeklyReminderStore {
                 )
             }
         }
-        saveMap(context, merged)
+        saveMap(context, merged, companyId)
     }
 }
 
@@ -156,10 +176,14 @@ object WorkTickStore {
     private const val PREF_NAME = "kifaf_work_tick_prefs"
     private const val KEY_CUSTOM = "custom_work_ticks"
 
-    fun getCustomOptions(context: Context): List<String> {
-        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_CUSTOM, null).orEmpty()
-        if (raw.isBlank()) return emptyList()
+    private fun keyForCompany(companyId: String): String =
+        "custom_ticks_${normalizeTenantScopeKey(companyId)}"
+
+    fun getCustomOptions(context: Context, companyId: String = "default"): List<String> {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(keyForCompany(companyId), null)
+            ?: if (allowLegacyUnscopedFallback(companyId)) prefs.getString(KEY_CUSTOM, null) else null
+        if (raw.isNullOrBlank()) return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             buildList<String> {
@@ -171,8 +195,8 @@ object WorkTickStore {
         }.getOrDefault(emptyList())
     }
 
-    fun getAllOptions(context: Context): List<String> {
-        val custom = getCustomOptions(context)
+    fun getAllOptions(context: Context, companyId: String = "default"): List<String> {
+        val custom = getCustomOptions(context, companyId)
         val merged = DEFAULT_WORK_TICK_OPTIONS.toMutableList()
         custom.forEach { c ->
             if (merged.none { it.equals(c, ignoreCase = true) }) merged.add(c)
@@ -180,40 +204,52 @@ object WorkTickStore {
         return merged
     }
 
-    private fun saveCustomOptions(context: Context, list: List<String>) {
+    private fun saveCustomOptions(
+        context: Context,
+        list: List<String>,
+        companyId: String = "default"
+    ) {
         val arr = JSONArray()
         list.forEach { arr.put(it) }
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_CUSTOM, arr.toString())
+            .putString(keyForCompany(companyId), arr.toString())
             .apply()
     }
 
-    fun addOption(context: Context, rawOption: String): List<String> {
+    fun addOption(
+        context: Context,
+        rawOption: String,
+        companyId: String = "default"
+    ): List<String> {
         val clean = rawOption.trim()
-        if (clean.isEmpty()) return getAllOptions(context)
-        val existingAll = getAllOptions(context)
+        if (clean.isEmpty()) return getAllOptions(context, companyId)
+        val existingAll = getAllOptions(context, companyId)
         if (existingAll.any { it.equals(clean, ignoreCase = true) }) return existingAll
-        val updated = getCustomOptions(context).toMutableList().apply { add(clean) }
-        saveCustomOptions(context, updated)
-        return getAllOptions(context)
+        val updated = getCustomOptions(context, companyId).toMutableList().apply { add(clean) }
+        saveCustomOptions(context, updated, companyId)
+        return getAllOptions(context, companyId)
     }
 
-    fun removeCustomOption(context: Context, option: String): List<String> {
-        val updated = getCustomOptions(context).filterNot { it.equals(option.trim(), ignoreCase = true) }
-        saveCustomOptions(context, updated)
-        return getAllOptions(context)
+    fun removeCustomOption(
+        context: Context,
+        option: String,
+        companyId: String = "default"
+    ): List<String> {
+        val updated = getCustomOptions(context, companyId).filterNot { it.equals(option.trim(), ignoreCase = true) }
+        saveCustomOptions(context, updated, companyId)
+        return getAllOptions(context, companyId)
     }
 
-    fun exportJsonArray(context: Context): JSONArray {
+    fun exportJsonArray(context: Context, companyId: String = "default"): JSONArray {
         return JSONArray().apply {
-            getCustomOptions(context).forEach { put(it) }
+            getCustomOptions(context, companyId).forEach { put(it) }
         }
     }
 
-    fun importJsonArray(context: Context, arr: JSONArray?) {
+    fun importJsonArray(context: Context, arr: JSONArray?, companyId: String = "default") {
         if (arr == null) return
-        val current = getCustomOptions(context).toMutableList()
+        val current = getCustomOptions(context, companyId).toMutableList()
         for (i in 0 until arr.length()) {
             val v = arr.optString(i).trim()
             if (v.isNotEmpty() &&
@@ -223,13 +259,16 @@ object WorkTickStore {
                 current.add(v)
             }
         }
-        saveCustomOptions(context, current)
+        saveCustomOptions(context, current, companyId)
     }
 }
 
 object CustomerCallLogStore {
     private const val PREF_NAME = "kifaf_customer_call_logs"
     private const val KEY_LOGS = "call_logs_json"
+
+    private fun keyForCompany(companyId: String): String =
+        "call_logs_${normalizeTenantScopeKey(companyId)}"
 
     fun normalizeDigits(mobile: String): String {
         val d = mobile.filter { it.isDigit() }
@@ -240,10 +279,11 @@ object CustomerCallLogStore {
         return SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date(millis))
     }
 
-    fun getAllCalls(context: Context): List<CustomerCallRecord> {
-        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_LOGS, null).orEmpty()
-        if (raw.isBlank()) return emptyList()
+    fun getAllCalls(context: Context, companyId: String = "default"): List<CustomerCallRecord> {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(keyForCompany(companyId), null)
+            ?: if (allowLegacyUnscopedFallback(companyId)) prefs.getString(KEY_LOGS, null) else null
+        if (raw.isNullOrBlank()) return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             buildList {
@@ -270,7 +310,11 @@ object CustomerCallLogStore {
         }.getOrDefault(emptyList())
     }
 
-    private fun saveCalls(context: Context, list: List<CustomerCallRecord>) {
+    private fun saveCalls(
+        context: Context,
+        list: List<CustomerCallRecord>,
+        companyId: String = "default"
+    ) {
         val arr = JSONArray()
         list.take(300).forEach { c ->
             arr.put(
@@ -288,7 +332,7 @@ object CustomerCallLogStore {
         }
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_LOGS, arr.toString())
+            .putString(keyForCompany(companyId), arr.toString())
             .apply()
     }
 
@@ -298,9 +342,10 @@ object CustomerCallLogStore {
         mobile: String,
         invoiceNo: String = "",
         calledBy: String = "",
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        companyId: String = "default"
     ): List<CustomerCallRecord> =
-        recordCallWithEntry(context, customerName, mobile, invoiceNo, calledBy, nowMillis).second
+        recordCallWithEntry(context, customerName, mobile, invoiceNo, calledBy, nowMillis, companyId).second
 
     fun recordCallWithEntry(
         context: Context,
@@ -308,10 +353,11 @@ object CustomerCallLogStore {
         mobile: String,
         invoiceNo: String = "",
         calledBy: String = "",
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        companyId: String = "default"
     ): Pair<CustomerCallRecord?, List<CustomerCallRecord>> {
         val cleanMob = mobile.trim()
-        if (cleanMob.isEmpty()) return null to getAllCalls(context)
+        if (cleanMob.isEmpty()) return null to getAllCalls(context, companyId)
         val entry = CustomerCallRecord(
             id = "call_${nowMillis}_${(100..999).random()}",
             customerName = customerName.trim().ifBlank { "Customer" },
@@ -322,26 +368,30 @@ object CustomerCallLogStore {
             calledAtMillis = nowMillis,
             dateTimeDisplay = formatDateTime(nowMillis)
         )
-        val updated = (listOf(entry) + getAllCalls(context))
+        val updated = (listOf(entry) + getAllCalls(context, companyId))
             .distinctBy { it.id }
             .sortedByDescending { it.calledAtMillis }
-        saveCalls(context, updated)
-        return entry to getAllCalls(context)
+        saveCalls(context, updated, companyId)
+        return entry to getAllCalls(context, companyId)
     }
 
-    fun mergeRemoteCalls(context: Context, remote: List<CustomerCallRecord>): List<CustomerCallRecord> {
-        if (remote.isEmpty()) return getAllCalls(context)
-        val merged = (getAllCalls(context) + remote)
+    fun mergeRemoteCalls(
+        context: Context,
+        remote: List<CustomerCallRecord>,
+        companyId: String = "default"
+    ): List<CustomerCallRecord> {
+        if (remote.isEmpty()) return getAllCalls(context, companyId)
+        val merged = (getAllCalls(context, companyId) + remote)
             .filter { it.mobile.isNotBlank() }
             .distinctBy { it.id }
             .sortedByDescending { it.calledAtMillis }
-        saveCalls(context, merged)
+        saveCalls(context, merged, companyId)
         return merged.take(300)
     }
 
-    fun exportJsonArray(context: Context): JSONArray {
+    fun exportJsonArray(context: Context, companyId: String = "default"): JSONArray {
         val arr = JSONArray()
-        getAllCalls(context).forEach { c ->
+        getAllCalls(context, companyId).forEach { c ->
             arr.put(
                 JSONObject().apply {
                     put("id", c.id)
@@ -358,9 +408,9 @@ object CustomerCallLogStore {
         return arr
     }
 
-    fun importJsonArray(context: Context, arr: JSONArray?) {
+    fun importJsonArray(context: Context, arr: JSONArray?, companyId: String = "default") {
         if (arr == null) return
-        val merged = getAllCalls(context).associateBy { it.id }.toMutableMap()
+        val merged = getAllCalls(context, companyId).associateBy { it.id }.toMutableMap()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val ts = o.optLong("calledAtMillis", System.currentTimeMillis())
@@ -378,13 +428,16 @@ object CustomerCallLogStore {
                 dateTimeDisplay = o.optString("dateTimeDisplay").ifBlank { formatDateTime(ts) }
             )
         }
-        saveCalls(context, merged.values.sortedByDescending { it.calledAtMillis })
+        saveCalls(context, merged.values.sortedByDescending { it.calledAtMillis }, companyId)
     }
 }
 
 object AppAccessLogStore {
     private const val PREF_NAME = "kifaf_app_access_logs"
     private const val KEY_LOGS = "access_logs_json"
+
+    private fun keyForCompany(companyId: String): String =
+        "access_logs_${normalizeTenantScopeKey(companyId)}"
 
     private fun currentDeviceName(): String {
         val brand = Build.MANUFACTURER?.trim().orEmpty()
@@ -401,10 +454,11 @@ object AppAccessLogStore {
         return SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date(millis))
     }
 
-    fun getAllLogs(context: Context): List<AppAccessRecord> {
-        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_LOGS, null).orEmpty()
-        if (raw.isBlank()) return emptyList()
+    fun getAllLogs(context: Context, companyId: String = "default"): List<AppAccessRecord> {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(keyForCompany(companyId), null)
+            ?: if (allowLegacyUnscopedFallback(companyId)) prefs.getString(KEY_LOGS, null) else null
+        if (raw.isNullOrBlank()) return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             buildList {
@@ -428,7 +482,11 @@ object AppAccessLogStore {
         }.getOrDefault(emptyList())
     }
 
-    private fun saveLogs(context: Context, list: List<AppAccessRecord>) {
+    private fun saveLogs(
+        context: Context,
+        list: List<AppAccessRecord>,
+        companyId: String = "default"
+    ) {
         val arr = JSONArray()
         list.take(200).forEach { r ->
             arr.put(
@@ -444,7 +502,7 @@ object AppAccessLogStore {
         }
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_LOGS, arr.toString())
+            .putString(keyForCompany(companyId), arr.toString())
             .apply()
     }
 
@@ -452,7 +510,8 @@ object AppAccessLogStore {
         context: Context,
         staffName: String,
         roleLabel: String,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        companyId: String = "default"
     ): Pair<AppAccessRecord, List<AppAccessRecord>> {
         val rec = AppAccessRecord(
             id = "open_${nowMillis}_${(100..999).random()}",
@@ -462,25 +521,29 @@ object AppAccessLogStore {
             dateTimeDisplay = formatDateTime(nowMillis),
             deviceName = currentDeviceName()
         )
-        val updated = (listOf(rec) + getAllLogs(context))
+        val updated = (listOf(rec) + getAllLogs(context, companyId))
             .distinctBy { it.id }
             .sortedByDescending { it.openedAtMillis }
-        saveLogs(context, updated)
+        saveLogs(context, updated, companyId)
         return rec to updated.take(200)
     }
 
-    fun mergeRemoteLogs(context: Context, remote: List<AppAccessRecord>): List<AppAccessRecord> {
-        if (remote.isEmpty()) return getAllLogs(context)
-        val merged = (getAllLogs(context) + remote)
+    fun mergeRemoteLogs(
+        context: Context,
+        remote: List<AppAccessRecord>,
+        companyId: String = "default"
+    ): List<AppAccessRecord> {
+        if (remote.isEmpty()) return getAllLogs(context, companyId)
+        val merged = (getAllLogs(context, companyId) + remote)
             .distinctBy { it.id }
             .sortedByDescending { it.openedAtMillis }
-        saveLogs(context, merged)
+        saveLogs(context, merged, companyId)
         return merged.take(200)
     }
 
-    fun exportJsonArray(context: Context): JSONArray {
+    fun exportJsonArray(context: Context, companyId: String = "default"): JSONArray {
         val arr = JSONArray()
-        getAllLogs(context).forEach { r ->
+        getAllLogs(context, companyId).forEach { r ->
             arr.put(
                 JSONObject().apply {
                     put("id", r.id)
@@ -495,9 +558,9 @@ object AppAccessLogStore {
         return arr
     }
 
-    fun importJsonArray(context: Context, arr: JSONArray?) {
+    fun importJsonArray(context: Context, arr: JSONArray?, companyId: String = "default") {
         if (arr == null) return
-        val merged = getAllLogs(context).associateBy { it.id }.toMutableMap()
+        val merged = getAllLogs(context, companyId).associateBy { it.id }.toMutableMap()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val ts = o.optLong("openedAtMillis", System.currentTimeMillis())
@@ -511,7 +574,7 @@ object AppAccessLogStore {
                 deviceName = o.optString("deviceName").ifBlank { "Device" }
             )
         }
-        saveLogs(context, merged.values.sortedByDescending { it.openedAtMillis })
+        saveLogs(context, merged.values.sortedByDescending { it.openedAtMillis }, companyId)
     }
 }
 

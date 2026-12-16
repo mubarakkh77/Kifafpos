@@ -67,8 +67,11 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -216,7 +219,7 @@ fun PosRegisterScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MutedSlate) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = kc.textMuted) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
                                 IconButton(onClick = { onSearchChange("") }) {
@@ -237,7 +240,7 @@ fun PosRegisterScreen(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = kc.cardBg,
                             unfocusedContainerColor = kc.cardBg,
-                            focusedBorderColor = GoldDark,
+                            focusedBorderColor = if (kc.isDark) BurnishedGold else GoldDark,
                             unfocusedBorderColor = kc.slateBorder
                         )
                     )
@@ -266,6 +269,7 @@ fun PosRegisterScreen(
                     Button(
                         onClick = { showScannerDialog = true },
                         shape = RoundedCornerShape(12.dp),
+                        border = if (kc.isDark) BorderStroke(1.dp, BurnishedGold) else null,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = NavyObsidian,
                             contentColor = BurnishedGold
@@ -561,7 +565,10 @@ fun PosRegisterScreen(
                             newCategoryName = ""
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                        contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                    ),
                     modifier = Modifier.testTag("pos_confirm_add_category_btn")
                 ) {
                     Text("Add Category", fontWeight = FontWeight.Bold)
@@ -589,7 +596,7 @@ private fun CategoryPill(
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(999.dp),
         color = if (selected) kc.amberSoft else kc.cardBg,
-        border = BorderStroke(1.dp, if (selected) GoldDark else kc.slateBorder)
+        border = BorderStroke(1.dp, if (selected) (if (kc.isDark) BurnishedGold else GoldDark) else kc.slateBorder)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp),
@@ -641,7 +648,11 @@ private fun ProductTileCard(
                     .padding(6.dp),
                 contentAlignment = Alignment.Center
             ) {
-                val imgFile = product.imagePath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                val imgFile by produceState<File?>(initialValue = null, key1 = product.imagePath) {
+                    value = withContext(Dispatchers.IO) {
+                        product.imagePath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                    }
+                }
                 if (imgFile != null) {
                     AsyncImage(
                         model = imgFile,
@@ -1275,8 +1286,8 @@ fun PosBillsHistoryDialog(
                                                             refundReason = ""
                                                             saleToRefund = sale
                                                         },
-                                                        border = BorderStroke(1.dp, AmberHighlight),
-                                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AmberHighlight),
+                                                        border = BorderStroke(1.dp, kc.amber),
+                                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = kc.amber),
                                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                                         modifier = Modifier.height(34.dp).testTag("refund_pos_${sale.receiptNo}")
                                                     ) {
@@ -1287,8 +1298,8 @@ fun PosBillsHistoryDialog(
                                                 }
                                                 OutlinedButton(
                                                     onClick = { saleToDelete = sale },
-                                                    border = BorderStroke(1.dp, CrimsonError),
-                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonError),
+                                                    border = BorderStroke(1.dp, kc.crimson),
+                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = kc.crimson),
                                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                                     modifier = Modifier.height(34.dp).testTag("delete_pos_${sale.receiptNo}")
                                                 ) {

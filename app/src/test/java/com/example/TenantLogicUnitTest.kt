@@ -6,12 +6,16 @@ import com.example.cloud.CompanyStatus
 import com.example.cloud.CompanyTenant
 import com.example.cloud.TenantRepository
 import com.example.data.BespokeAbayaItem
+import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.RetailCartItem
+import com.example.data.RetailSaleEntity
 import com.example.data.UaeMeasurements
 import com.example.util.DueDateUtils
 import com.example.util.DueUrgency
+import com.example.util.PaymentChannel
+import com.example.util.PaymentChannelAnalytics
 import com.example.util.WeeklyReminderRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -251,6 +255,239 @@ class TenantLogicUnitTest {
         assertEquals("58", abaya.m.length)
         assertEquals(2, abaya.workTags.size)
         assertEquals(1500.0, cart.price * cart.qty, 0.001)
+    }
+
+    // ==================== CASH VS CARD ANALYTICS ====================
+
+    @Test
+    fun paymentChannelAnalytics_classifiesAndSeparatesCashCardAndTransfer() {
+        assertEquals(PaymentChannel.CASH, PaymentChannelAnalytics.classifyPaymentMode("Cash (نقداً)"))
+        assertEquals(PaymentChannel.CARD, PaymentChannelAnalytics.classifyPaymentMode("Card (بطاقة)"))
+        assertEquals(PaymentChannel.TRANSFER, PaymentChannelAnalytics.classifyPaymentMode("Bank Transfer"))
+
+        val now = 1_780_000_000_000L
+        val orders = listOf(
+            OrderEntity(
+                invoiceNo = "FF-2026-301",
+                customerName = "Hessa",
+                mobile = "+971501112233",
+                staff = "Mubarak",
+                deliveryDate = "2026-10-01",
+                netTotal = 700.0,
+                vat = 35.0,
+                grossTotal = 735.0,
+                advancePaid = 735.0,
+                finalSettlementPaid = 435.0,
+                balanceDue = 0.0,
+                status = OrderStatus.DELIVERED,
+                deliveredPaymentMethod = "Card (بطاقة)",
+                dateIso = "2026-09-15T10:00:00Z",
+                createdAtMillis = now + 100L
+            )
+        )
+        val sales = listOf(
+            RetailSaleEntity(
+                receiptNo = "POS-100",
+                dateIso = "2026-09-15T11:00:00Z",
+                staff = "Fatima",
+                paymentMode = "Cash",
+                itemsJson = "[]",
+                subtotal = 200.0,
+                vat = 10.0,
+                grossTotal = 210.0,
+                createdAtMillis = now + 200L
+            ),
+            RetailSaleEntity(
+                receiptNo = "POS-101",
+                dateIso = "2026-09-15T12:00:00Z",
+                staff = "Fatima",
+                paymentMode = "Card",
+                itemsJson = "[]",
+                subtotal = 300.0,
+                vat = 15.0,
+                grossTotal = 315.0,
+                createdAtMillis = now + 300L
+            )
+        )
+        val expenses = listOf(
+            ExpenseEntity(
+                id = "EXP-1",
+                title = "Packaging",
+                category = "Packaging",
+                amount = 60.0,
+                vatAmount = 0.0,
+                paymentMode = "Cash",
+                dateIso = "2026-09-15",
+                createdAtMillis = now + 400L
+            )
+        )
+
+        val metrics = PaymentChannelAnalytics.computeShiftMetrics(
+            openingBalance = 250.0,
+            sinceMillis = now,
+            orders = orders,
+            retailSales = sales,
+            expenses = expenses,
+            advanceModeLookup = { "Cash" }
+        )
+        val b = metrics.paymentBreakdown
+        assertEquals(210.0, b.posCash, 0.01)
+        assertEquals(315.0, b.posCard, 0.01)
+        assertEquals(300.0, b.bespokeCash, 0.01)
+        assertEquals(435.0, b.bespokeCard, 0.01)
+        assertEquals(510.0, b.totalCashCollected, 0.01)
+        assertEquals(750.0, b.totalCardCollected, 0.01)
+        assertEquals(450.0, b.netCash, 0.01)
+        assertEquals(750.0, b.netCard, 0.01)
+        assertEquals(700.0, metrics.expectedCashInDrawer, 0.01) // 250 + 510 - 60
+    }
+
+    // ==================== NEW COMPANY ONBOARDING & SHIFT SUGGESTION ====================
+
+    @Test
+    fun companyOnboardingValidator_validatesOwnerOptionalStaffAndDuplicatePins() {
+        assertNull(
+            com.example.ui.components.CompanyOnboardingValidator.validate(
+                shopName = "Al Noor Couture",
+                ownerName = "Rashid",
+                ownerPin = "2468",
+                includeSalesman = false,
+                salesmanName = "",
+                salesmanPin = "",
+                includeWorkshopStaff = false,
+                workshopName = "",
+                workshopPin = "",
+                workshopPieceRate = "0",
+                openingBalance = "500"
+            )
+        )
+        assertNull(
+            com.example.ui.components.CompanyOnboardingValidator.validate(
+                shopName = "Al Noor Couture",
+                ownerName = "Rashid",
+                ownerPin = "2468",
+                includeSalesman = true,
+                salesmanName = "Amina",
+                salesmanPin = "1357",
+                includeWorkshopStaff = true,
+                workshopName = "Master Kareem",
+                workshopPin = "8642",
+                workshopPieceRate = "45",
+                openingBalance = "0"
+            )
+        )
+        assertNotNull(
+            com.example.ui.components.CompanyOnboardingValidator.validate(
+                shopName = "  ",
+                ownerName = "Rashid",
+                ownerPin = "2468",
+                includeSalesman = false,
+                salesmanName = "",
+                salesmanPin = "",
+                includeWorkshopStaff = false,
+                workshopName = "",
+                workshopPin = "",
+                workshopPieceRate = "0",
+                openingBalance = "0"
+            )
+        )
+        assertNotNull(
+            com.example.ui.components.CompanyOnboardingValidator.validate(
+                shopName = "Al Noor",
+                ownerName = "Rashid",
+                ownerPin = "12",
+                includeSalesman = false,
+                salesmanName = "",
+                salesmanPin = "",
+                includeWorkshopStaff = false,
+                workshopName = "",
+                workshopPin = "",
+                workshopPieceRate = "0",
+                openingBalance = "0"
+            )
+        )
+        assertNotNull(
+            com.example.ui.components.CompanyOnboardingValidator.validate(
+                shopName = "Al Noor",
+                ownerName = "Rashid",
+                ownerPin = "1111",
+                includeSalesman = true,
+                salesmanName = "Amina",
+                salesmanPin = "1111",
+                includeWorkshopStaff = false,
+                workshopName = "",
+                workshopPin = "",
+                workshopPieceRate = "0",
+                openingBalance = "0"
+            )
+        )
+    }
+
+    @Test
+    fun computeSuggestedOpeningBalance_prioritizesOpenThenStaffCloseThenShopClose() {
+        val empty = com.example.util.ShiftRegisterStore.computeSuggestedOpeningBalance(emptyList(), "s1")
+        assertEquals(0.0, empty.suggestedOpening, 0.01)
+        assertNull(empty.activeOpenShift)
+        assertNull(empty.lastClosingBalance)
+
+        val shopClosed = com.example.util.StaffShiftRecord(
+            id = "sh_1",
+            companyId = "comp_a",
+            staffId = "s2",
+            staffName = "Sales",
+            roleLabel = "Salesman",
+            openedAtMillis = 1000L,
+            openedAtDisplay = "10:00",
+            openingBalance = 100.0,
+            closedAtMillis = 2000L,
+            closedAtDisplay = "20:00",
+            closingBalance = 640.0,
+            isOpen = false
+        )
+        val fromShopClose = com.example.util.ShiftRegisterStore.computeSuggestedOpeningBalance(listOf(shopClosed), "s1")
+        assertEquals(640.0, fromShopClose.suggestedOpening, 0.01)
+        assertEquals(640.0, fromShopClose.lastClosingBalance!!, 0.01)
+        assertTrue(fromShopClose.lastClosedByLabel.orEmpty().contains("Last drawer"))
+
+        val staffClosed = com.example.util.StaffShiftRecord(
+            id = "sh_2",
+            companyId = "comp_a",
+            staffId = "s1",
+            staffName = "Owner",
+            roleLabel = "Owner",
+            openedAtMillis = 3000L,
+            openedAtDisplay = "10:00",
+            openingBalance = 640.0,
+            closedAtMillis = 4000L,
+            closedAtDisplay = "21:00",
+            closingBalance = 920.0,
+            isOpen = false
+        )
+        val fromStaffClose = com.example.util.ShiftRegisterStore.computeSuggestedOpeningBalance(
+            listOf(shopClosed, staffClosed),
+            "s1"
+        )
+        assertEquals(920.0, fromStaffClose.suggestedOpening, 0.01)
+        assertEquals(920.0, fromStaffClose.lastClosingBalance!!, 0.01)
+        assertTrue(fromStaffClose.lastClosedByLabel.orEmpty().startsWith("Owner"))
+
+        val openShift = com.example.util.StaffShiftRecord(
+            id = "sh_3",
+            companyId = "comp_a",
+            staffId = "s1",
+            staffName = "Owner",
+            roleLabel = "Owner",
+            openedAtMillis = 5000L,
+            openedAtDisplay = "09:00",
+            openingBalance = 920.0,
+            isOpen = true
+        )
+        val fromOpen = com.example.util.ShiftRegisterStore.computeSuggestedOpeningBalance(
+            listOf(shopClosed, staffClosed, openShift),
+            "s1"
+        )
+        assertNotNull(fromOpen.activeOpenShift)
+        assertEquals(920.0, fromOpen.suggestedOpening, 0.01)
     }
 
     private fun sampleOrder(

@@ -64,6 +64,9 @@ data class PaymentBreakdownSummary(
     val totalCollected: Double get() = round2(totalCashCollected + totalCardCollected + totalTransferCollected)
     val netCashAfterExpenses: Double get() = round2(totalCashCollected - expenseCash)
     val netCardAfterExpenses: Double get() = round2(totalCardCollected - expenseCard)
+    val netCash: Double get() = netCashAfterExpenses
+    val netCard: Double get() = netCardAfterExpenses
+    val netTransfer: Double get() = round2(totalTransferCollected - expenseTransfer)
 }
 
 data class ShiftLiveMetrics(
@@ -379,14 +382,17 @@ object ShiftRegisterStore {
             .maxByOrNull { it.closedAtMillis ?: it.openedAtMillis }
     }
 
-    fun getSuggestedOpeningBalance(
-        context: Context,
-        companyId: String,
+    fun computeSuggestedOpeningBalance(
+        shifts: List<StaffShiftRecord>,
         staffId: String
     ): OpeningBalanceSuggestion {
-        val openShift = getActiveOpenShift(context, companyId, staffId)
-        val staffLastClosed = getLastClosedShift(context, companyId, staffId)
-        val shopLastClosed = getLastShopClosedShift(context, companyId)
+        val openShift = shifts.firstOrNull { it.staffId == staffId && it.isOpen }
+        val staffLastClosed = shifts
+            .filter { it.staffId == staffId && !it.isOpen && it.closingBalance != null }
+            .maxByOrNull { it.closedAtMillis ?: it.openedAtMillis }
+        val shopLastClosed = shifts
+            .filter { !it.isOpen && it.closingBalance != null }
+            .maxByOrNull { it.closedAtMillis ?: it.openedAtMillis }
 
         val suggested = when {
             openShift != null -> openShift.openingBalance
@@ -408,6 +414,13 @@ object ShiftRegisterStore {
             activeOpenShift = openShift
         )
     }
+
+    fun getSuggestedOpeningBalance(
+        context: Context,
+        companyId: String,
+        staffId: String
+    ): OpeningBalanceSuggestion =
+        computeSuggestedOpeningBalance(getAllShifts(context, companyId), staffId)
 
     fun openOrResumeShift(
         context: Context,

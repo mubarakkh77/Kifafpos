@@ -431,8 +431,8 @@ fun IntercomDialog(
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isRecording) CrimsonError else GoldDark,
-                                contentColor = PureWhite
+                                containerColor = if (isRecording) CrimsonError else (if (kc.isDark) BurnishedGold else GoldDark),
+                                contentColor = if (!isRecording && kc.isDark) NavyObsidian else PureWhite
                             ),
                             modifier = Modifier
                                 .weight(1f)
@@ -505,7 +505,7 @@ fun IntercomDialog(
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
                                     color = if (isIncomingToMe) kc.amberSoft else kc.subtleBg,
-                                    border = BorderStroke(1.dp, if (isIncomingToMe) GoldDark else kc.sandBorder)
+                                    border = BorderStroke(1.dp, if (isIncomingToMe) (if (kc.isDark) BurnishedGold else GoldDark) else kc.sandBorder)
                                 ) {
                                     Column(
                                         modifier = Modifier

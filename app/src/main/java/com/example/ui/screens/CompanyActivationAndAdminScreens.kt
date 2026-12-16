@@ -232,7 +232,7 @@ fun CompanyActivationScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.AdminPanelSettings, contentDescription = null, tint = GoldDark)
+                            Icon(Icons.Default.AdminPanelSettings, contentDescription = null, tint = kc.goldText)
                             Text(
                                 text = "Super Admin Access Detected",
                                 fontWeight = FontWeight.Black,
@@ -291,7 +291,7 @@ fun CompanyActivationScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Key, contentDescription = null, tint = GoldDark)
+                        Icon(Icons.Default.Key, contentDescription = null, tint = kc.goldText)
                         Text(
                             text = "Enter Company License Code",
                             fontWeight = FontWeight.Black,
@@ -317,7 +317,10 @@ fun CompanyActivationScreen(
                     Button(
                         onClick = { onActivateCode(licenseInput) },
                         enabled = !isBusy && licenseInput.trim().length >= 2,
-                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                            contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -613,9 +616,9 @@ fun SuperAdminDashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     AdminStatCard("Total", companies.size.toString(), BurnishedGold, Modifier.weight(1f))
-                    AdminStatCard("Active", activeCount.toString(), EmeraldSuccess, Modifier.weight(1f))
-                    AdminStatCard("Trial", trialCount.toString(), GoldDark, Modifier.weight(1f))
-                    AdminStatCard("Locked", suspendedCount.toString(), CrimsonError, Modifier.weight(1f))
+                    AdminStatCard("Active", activeCount.toString(), kc.emerald, Modifier.weight(1f))
+                    AdminStatCard("Trial", trialCount.toString(), kc.goldText, Modifier.weight(1f))
+                    AdminStatCard("Locked", suspendedCount.toString(), kc.crimson, Modifier.weight(1f))
                 }
             }
 
@@ -634,7 +637,10 @@ fun SuperAdminDashboardScreen(
                             Button(
                                 onClick = { showCreateDialog = true },
                                 enabled = !isBusy,
-                                colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                                    contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                                ),
                                 modifier = Modifier.weight(1f).height(48.dp).testTag("admin_add_company_btn")
                             ) {
                                 Icon(Icons.Default.AddBusiness, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -643,7 +649,7 @@ fun SuperAdminDashboardScreen(
                             }
                             OutlinedButton(
                                 onClick = { webExportLauncher.launch("super_admin_portal.html") },
-                                border = BorderStroke(1.dp, NavyObsidian),
+                                border = BorderStroke(1.dp, kc.slateBorder),
                                 modifier = Modifier.weight(1f).height(48.dp).testTag("export_super_admin_web_btn")
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -723,7 +729,7 @@ fun SuperAdminDashboardScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.Business, contentDescription = null, tint = GoldDark, modifier = Modifier.size(36.dp))
+                            Icon(Icons.Default.Business, contentDescription = null, tint = kc.goldText, modifier = Modifier.size(36.dp))
                             Text("No client companies yet", fontWeight = FontWeight.Bold, color = kc.textPrimary)
                             Text(
                                 "Tap 'Add Company' above to onboard your first tailoring shop and generate their activation code.",
@@ -754,7 +760,7 @@ fun SuperAdminDashboardScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(company.shopName, fontWeight = FontWeight.Black, fontSize = 15.5.sp, color = kc.textPrimary)
                                 if (company.shopNameAr.isNotBlank()) {
-                                    Text(company.shopNameAr, fontSize = 12.sp, color = GoldDark, fontWeight = FontWeight.Bold)
+                                    Text(company.shopNameAr, fontSize = 12.sp, color = kc.goldText, fontWeight = FontWeight.Bold)
                                 }
                                 Text(
                                     text = "Code: ${company.companyCode} • Plan: ${company.plan.uppercase(Locale.US)}",
@@ -1119,11 +1125,12 @@ private fun AdminStatCard(label: String, value: String, color: Color, modifier: 
 
 @Composable
 private fun CompanyStatusChip(company: CompanyTenant) {
+    val kc = LocalKifafColors.current
     val (bg, fg, label) = when {
-        company.status == CompanyStatus.SUSPENDED -> Triple(CrimsonSoft, CrimsonError, "SUSPENDED")
-        company.isExpired() -> Triple(CrimsonSoft, CrimsonError, "EXPIRED")
-        company.status == CompanyStatus.TRIAL -> Triple(Color(0xFFFEF3C7), Color(0xFFB45309), "TRIAL")
-        else -> Triple(Color(0xFFD1FAE5), EmeraldSuccess, "ACTIVE")
+        company.status == CompanyStatus.SUSPENDED -> Triple(kc.crimsonSoft, kc.crimson, "SUSPENDED")
+        company.isExpired() -> Triple(kc.crimsonSoft, kc.crimson, "EXPIRED")
+        company.status == CompanyStatus.TRIAL -> Triple(kc.amberSoft, kc.amberOnSoft, "TRIAL")
+        else -> Triple(kc.emeraldSoft, kc.emerald, "ACTIVE")
     }
     Surface(shape = RoundedCornerShape(999.dp), color = bg) {
         Text(

@@ -5,6 +5,7 @@ import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
 import android.util.Base64
+import com.example.cloud.DEFAULT_KIFAF_COMPANY_ID
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -32,10 +33,21 @@ object IntercomManager {
     private var recordingFile: File? = null
     private var activePlayer: MediaPlayer? = null
 
-    fun loadCalls(context: Context): List<IntercomCallDto> {
-        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_CALLS, null).orEmpty()
-        if (raw.isBlank()) return emptyList()
+    private fun scopeSuffix(companyId: String): String {
+        val clean = companyId.trim().ifBlank { "default" }
+        return clean.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+    }
+
+    private fun callsKey(companyId: String): String = "calls_${scopeSuffix(companyId)}"
+    private fun phonesKey(companyId: String): String = "phones_${scopeSuffix(companyId)}"
+    private fun allowLegacyFallback(companyId: String): Boolean =
+        companyId.trim() == DEFAULT_KIFAF_COMPANY_ID
+
+    fun loadCalls(context: Context, companyId: String = "default"): List<IntercomCallDto> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(callsKey(companyId), null)
+            ?: if (allowLegacyFallback(companyId)) prefs.getString(KEY_CALLS, null) else null
+        if (raw.isNullOrBlank()) return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             buildList {
@@ -63,7 +75,7 @@ object IntercomManager {
         }.getOrDefault(emptyList())
     }
 
-    fun saveCalls(context: Context, list: List<IntercomCallDto>) {
+    fun saveCalls(context: Context, list: List<IntercomCallDto>, companyId: String = "default") {
         val arr = JSONArray()
         list.take(30).forEach { c ->
             arr.put(
@@ -84,14 +96,15 @@ object IntercomManager {
         }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_CALLS, arr.toString())
+            .putString(callsKey(companyId), arr.toString())
             .apply()
     }
 
-    fun loadPhones(context: Context): Map<String, String> {
-        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_PHONES, null).orEmpty()
-        if (raw.isBlank()) return emptyMap()
+    fun loadPhones(context: Context, companyId: String = "default"): Map<String, String> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(phonesKey(companyId), null)
+            ?: if (allowLegacyFallback(companyId)) prefs.getString(KEY_PHONES, null) else null
+        if (raw.isNullOrBlank()) return emptyMap()
         return runCatching {
             val obj = JSONObject(raw)
             buildMap {
@@ -103,15 +116,20 @@ object IntercomManager {
         }.getOrDefault(emptyMap())
     }
 
-    fun savePhone(context: Context, key: String, phone: String) {
-        val current = loadPhones(context).toMutableMap()
+    fun savePhone(
+        context: Context,
+        key: String,
+        phone: String,
+        companyId: String = "default"
+    ) {
+        val current = loadPhones(context, companyId).toMutableMap()
         val clean = phone.trim()
         if (clean.isEmpty()) current.remove(key) else current[key] = clean
         val obj = JSONObject()
         current.forEach { (k, v) -> obj.put(k, v) }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_PHONES, obj.toString())
+            .putString(phonesKey(companyId), obj.toString())
             .apply()
     }
 

@@ -88,10 +88,12 @@ object HtmlReplicaExporter {
                     put("logoDataUri", compactDataUri(shop.logoPath, maxDim = 240, jpegQuality = 82))
                 }
             )
-            put("weeklyReminders", WeeklyReminderStore.exportJsonObject(context))
-            put("workTickOptions", WorkTickStore.exportJsonArray(context))
-            put("callLogs", CustomerCallLogStore.exportJsonArray(context))
-            put("appAccessLogs", AppAccessLogStore.exportJsonArray(context))
+            val companyKey = context.getSharedPreferences("kifaf_tenant_prefs", Context.MODE_PRIVATE)
+                .getString("bound_company_id", "").orEmpty().ifBlank { "default" }
+            put("weeklyReminders", WeeklyReminderStore.exportJsonObject(context, companyKey))
+            put("workTickOptions", WorkTickStore.exportJsonArray(context, companyKey))
+            put("callLogs", CustomerCallLogStore.exportJsonArray(context, companyKey))
+            put("appAccessLogs", AppAccessLogStore.exportJsonArray(context, companyKey))
             put(
                 "staff",
                 JSONArray().apply {

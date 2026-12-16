@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Analytics
@@ -84,6 +85,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -101,6 +103,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -114,11 +117,13 @@ import com.example.cloud.authStateFlow
 import com.example.cloud.signOutFromCloud
 import com.example.data.AtelierWorkspace
 import com.example.ui.AtelierViewModel
+import com.example.ui.components.CompanyOnboardingSetupScreen
 import com.example.ui.components.PinLoginScreen
 import com.example.ui.modals.BarcodePrinterDialog
 import com.example.ui.modals.DocPrintCenterDialog
 import com.example.ui.modals.IntercomDialog
 import com.example.ui.modals.ProductEditorDialog
+import com.example.ui.modals.ShiftBalanceDialog
 import com.example.ui.screens.BespokeOrderScreen
 import com.example.ui.screens.CompanyActivationScreen
 import com.example.ui.screens.CompanyLockedScreen
@@ -148,6 +153,9 @@ import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -166,94 +174,81 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        WorkshopMonitorService.startIfEnabled(this, allowForegroundService = false)
+        val appCtx = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) {
+            WorkshopMonitorService.startIfEnabled(appCtx, allowForegroundService = false)
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        val hasSignedInUser = runCatching {
-            val appCtx = applicationContext
-            if (FirebaseApp.getApps(appCtx).isEmpty()) {
-                FirebaseApp.initializeApp(appCtx)
+        val appCtx = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) {
+            val hasSignedInUser = runCatching {
+                if (FirebaseApp.getApps(appCtx).isEmpty()) {
+                    FirebaseApp.initializeApp(appCtx)
+                }
+                FirebaseApp.getApps(appCtx).isNotEmpty() && Firebase.auth.currentUser != null
+            }.getOrDefault(false)
+            if (hasSignedInUser) {
+                WorkshopMonitorService.startIfEnabled(appCtx, allowForegroundService = true)
             }
-            FirebaseApp.getApps(appCtx).isNotEmpty() && Firebase.auth.currentUser != null
-        }.getOrDefault(false)
-        if (hasSignedInUser) {
-            WorkshopMonitorService.startIfEnabled(this, allowForegroundService = true)
         }
     }
+}
+
+private sealed interface CloudBootstrapState {
+    data object Loading : CloudBootstrapState
+    data class Error(val message: String) : CloudBootstrapState
+    data class Ready(val credentialManager: CredentialManager?) : CloudBootstrapState
+}
+
+private sealed interface FirestoreInitState {
+    data object Loading : FirestoreInitState
+    data class Error(val message: String) : FirestoreInitState
+    data class Ready(val firestore: FirebaseFirestore) : FirestoreInitState
 }
 
 @Composable
 fun KifafCloudRoot(atelierVm: AtelierViewModel, isDarkTheme: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val firebaseInitError = remember(context) {
-        runCatching {
-            val appCtx = context.applicationContext
-            if (FirebaseApp.getApps(appCtx).isEmpty()) {
-                FirebaseApp.initializeApp(appCtx)
-            }
-            check(FirebaseApp.getApps(appCtx).isNotEmpty()) {
-                "Cloud configuration is missing in this APK build."
-            }
-            Firebase.auth
-            null as String?
-        }.getOrElse { err ->
-            err.localizedMessage ?: "Failed to initialize cloud services."
-        }
-    }
-
-    if (firebaseInitError != null) {
-        val kc = LocalKifafColors.current
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(kc.pageBg)
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Startup Configuration Error",
-                    fontWeight = FontWeight.Black,
-                    fontSize = 18.sp,
-                    color = kc.textPrimary
-                )
-                Text(
-                    text = firebaseInitError,
-                    fontSize = 13.sp,
-                    color = kc.textMuted,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-        return
-    }
-
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-    val currentUser by remember { Firebase.auth.authStateFlow() }
-        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
-
-    val user = currentUser
-    if (user == null) {
-        GoogleSignInScreen(onAuthSuccess = {})
-        return
-    }
-
-    key(user.uid) {
-        val dbInitResult = remember(user.uid) {
-            runCatching {
+    val bootstrapState by produceState<CloudBootstrapState>(
+        initialValue = CloudBootstrapState.Loading,
+        key1 = context
+    ) {
+        value = withContext(Dispatchers.IO) {
+            val err = runCatching {
                 val appCtx = context.applicationContext
-                val dbId = appCtx.getString(R.string.firestore_database_id)
-                FirebaseFirestore.getInstance(dbId)
+                if (FirebaseApp.getApps(appCtx).isEmpty()) {
+                    FirebaseApp.initializeApp(appCtx)
+                }
+                check(FirebaseApp.getApps(appCtx).isNotEmpty()) {
+                    "Cloud configuration is missing in this APK build."
+                }
+                Firebase.auth
+                null as String?
+            }.getOrElse { ex ->
+                ex.localizedMessage ?: "Failed to initialize cloud services."
+            }
+            if (err != null) {
+                CloudBootstrapState.Error(err)
+            } else {
+                val cm = runCatching { CredentialManager.create(context) }.getOrNull()
+                CloudBootstrapState.Ready(cm)
             }
         }
-        val firestore = dbInitResult.getOrNull()
-        if (firestore == null) {
+    }
+
+    when (val boot = bootstrapState) {
+        CloudBootstrapState.Loading -> {
+            BrandStartupLoadingScreen(
+                shopName = "KIFAF COUTURE",
+                shopNameAr = "كفاف للأزياء الراقية"
+            )
+            return
+        }
+        is CloudBootstrapState.Error -> {
             val kc = LocalKifafColors.current
             Box(
                 modifier = Modifier
@@ -267,26 +262,91 @@ fun KifafCloudRoot(atelierVm: AtelierViewModel, isDarkTheme: Boolean) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Cloud Database Unavailable",
+                        text = "Startup Configuration Error",
                         fontWeight = FontWeight.Black,
                         fontSize = 18.sp,
                         color = kc.textPrimary
                     )
                     Text(
-                        text = dbInitResult.exceptionOrNull()?.localizedMessage
-                            ?: "Unable to connect to Firestore.",
+                        text = boot.message,
                         fontSize = 13.sp,
                         color = kc.textMuted,
                         textAlign = TextAlign.Center
                     )
-                    OutlinedButton(
-                        onClick = { signOutFromCloud(credentialManager = credentialManager, scope = scope) }
-                    ) {
-                        Text("Sign Out")
-                    }
                 }
             }
-        } else {
+            return
+        }
+        is CloudBootstrapState.Ready -> {
+            val credentialManager = boot.credentialManager
+            val currentUser by remember { Firebase.auth.authStateFlow() }
+                .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+
+            val user = currentUser
+            if (user == null) {
+                GoogleSignInScreen(onAuthSuccess = {})
+                return
+            }
+
+            key(user.uid) {
+                val dbState by produceState<FirestoreInitState>(
+                    initialValue = FirestoreInitState.Loading,
+                    key1 = user.uid
+                ) {
+                    value = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val appCtx = context.applicationContext
+                            val dbId = appCtx.getString(R.string.firestore_database_id)
+                            FirestoreInitState.Ready(FirebaseFirestore.getInstance(dbId))
+                        }.getOrElse { err ->
+                            FirestoreInitState.Error(
+                                err.localizedMessage ?: "Unable to connect to Firestore."
+                            )
+                        }
+                    }
+                }
+                when (val dbSt = dbState) {
+                    FirestoreInitState.Loading -> {
+                        BrandStartupLoadingScreen(
+                            shopName = "KIFAF COUTURE",
+                            shopNameAr = "جاري الاتصال بالسحابة..."
+                        )
+                    }
+                    is FirestoreInitState.Error -> {
+                        val kc = LocalKifafColors.current
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(kc.pageBg)
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Cloud Database Unavailable",
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 18.sp,
+                                    color = kc.textPrimary
+                                )
+                                Text(
+                                    text = dbSt.message,
+                                    fontSize = 13.sp,
+                                    color = kc.textMuted,
+                                    textAlign = TextAlign.Center
+                                )
+                                OutlinedButton(
+                                    onClick = { signOutFromCloud(credentialManager = credentialManager, scope = scope) }
+                                ) {
+                                    Text("Sign Out")
+                                }
+                            }
+                        }
+                    }
+                    is FirestoreInitState.Ready -> {
+                        val firestore = dbSt.firestore
             val tenantVm: TenantViewModel = viewModel(
                 key = user.uid,
                 factory = viewModelFactory {
@@ -329,6 +389,7 @@ fun KifafCloudRoot(atelierVm: AtelierViewModel, isDarkTheme: Boolean) {
 
         val handleSignOut: () -> Unit = {
             showSuperAdminConsole = false
+            atelierVm.clearPersistedPinSession()
             signOutFromCloud(credentialManager = credentialManager, scope = scope)
         }
 
@@ -387,9 +448,16 @@ fun KifafCloudRoot(atelierVm: AtelierViewModel, isDarkTheme: Boolean) {
                         Text("Cloud Connection Issue", fontWeight = FontWeight.Black, fontSize = 18.sp, color = kc.textPrimary)
                         Text(st.message, fontSize = 13.sp, color = kc.textMuted, textAlign = TextAlign.Center)
                         Button(
-                            onClick = { tenantVm.leaveCompanySelection() },
-                            colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite)
+                            onClick = { tenantVm.retrySession() },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                                contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                            ),
+                            modifier = Modifier.testTag("retry_cloud_session_btn")
                         ) {
+                            Text("Retry Connection")
+                        }
+                        OutlinedButton(onClick = { tenantVm.leaveCompanySelection() }) {
                             Text("Choose Company License")
                         }
                         OutlinedButton(onClick = handleSignOut) {
@@ -423,6 +491,9 @@ fun KifafCloudRoot(atelierVm: AtelierViewModel, isDarkTheme: Boolean) {
                 )
             }
         }
+                    }
+                }
+            }
         }
     }
 }
@@ -493,6 +564,14 @@ fun KifafAtelierApp(
     val customerCallLogs by vm.customerCallLogs.collectAsStateWithLifecycle()
     val appAccessLogs by vm.appAccessLogs.collectAsStateWithLifecycle()
     val bgMonitorEnabled by vm.bgMonitorEnabled.collectAsStateWithLifecycle()
+    val shiftHistory by vm.shiftHistory.collectAsStateWithLifecycle()
+    val activeStaffOpenShift by vm.activeStaffOpenShift.collectAsStateWithLifecycle()
+    val activeStaffLastClosedShift by vm.activeStaffLastClosedShift.collectAsStateWithLifecycle()
+    val pinOpeningBalanceInput by vm.pinOpeningBalanceInput.collectAsStateWithLifecycle()
+    val isShiftClosingDialogOpen by vm.isShiftClosingDialogOpen.collectAsStateWithLifecycle()
+    val boundCompanyId by vm.boundCompanyId.collectAsStateWithLifecycle()
+    val isOnboardingSaving by vm.isOnboardingSaving.collectAsStateWithLifecycle()
+    val onboardingError by vm.onboardingError.collectAsStateWithLifecycle()
     val role = activeStaff?.role
     val isAdmin = role == "admin"
     val isCuttingMaster = role == "cutting_master"
@@ -501,18 +580,23 @@ fun KifafAtelierApp(
     val homeWorkspace = allowedWorkspaces.firstOrNull() ?: AtelierWorkspace.POS
 
     val context = LocalContext.current
+    val appScope = rememberCoroutineScope()
     var askedNotifPerm by remember { mutableStateOf(false) }
     val notifPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            WorkshopMonitorService.startIfEnabled(context, allowForegroundService = true)
+            appScope.launch(Dispatchers.IO) {
+                WorkshopMonitorService.startIfEnabled(context, allowForegroundService = true)
+            }
         }
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
-        KotNotificationHelper.ensureChannel(context)
+        withContext(Dispatchers.IO) {
+            KotNotificationHelper.ensureChannel(context)
+        }
         if (!askedNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             askedNotifPerm = true
             val granted = ContextCompat.checkSelfPermission(
@@ -538,8 +622,48 @@ fun KifafAtelierApp(
         vm.navigateTo(homeWorkspace)
     }
 
+    if (activeCompany != null && boundCompanyId != activeCompany.id) {
+        BrandStartupLoadingScreen(
+            shopName = activeCompany.shopName.ifBlank { shop.name },
+            shopNameAr = activeCompany.shopNameAr.ifBlank { shop.nameAr }
+        )
+        return
+    }
+
     if (staffList.isEmpty()) {
-        BrandStartupLoadingScreen(shopName = shop.name, shopNameAr = shop.nameAr)
+        if (activeCompany != null) {
+            CompanyOnboardingSetupScreen(
+                company = activeCompany,
+                shop = shop,
+                isBusy = isOnboardingSaving,
+                errorMessage = onboardingError,
+                onCompleteSetup = { sName, sAr, ph, t, addr, oName, oPin, incSales, slsName, slsPin, incWork, wName, wPin, wRole, wRate, openBal ->
+                    vm.completeNewCompanyOnboarding(
+                        company = activeCompany,
+                        shopName = sName,
+                        shopNameAr = sAr,
+                        phone = ph,
+                        trn = t,
+                        address = addr,
+                        ownerName = oName,
+                        ownerPin = oPin,
+                        includeSalesman = incSales,
+                        salesmanName = slsName,
+                        salesmanPin = slsPin,
+                        includeWorkshopStaff = incWork,
+                        workshopName = wName,
+                        workshopPin = wPin,
+                        workshopRole = wRole,
+                        workshopPieceRate = wRate,
+                        openingBalanceInput = openBal
+                    )
+                },
+                onSwitchCompany = onSwitchCompany,
+                onSignOut = onSignOut
+            )
+        } else {
+            BrandStartupLoadingScreen(shopName = shop.name, shopNameAr = shop.nameAr)
+        }
         return
     }
 
@@ -552,6 +676,9 @@ fun KifafAtelierApp(
             pinError = pinError,
             keepUnlocked = keepUnlocked,
             lastOpenedRecord = appAccessLogs.firstOrNull(),
+            openingBalanceInput = pinOpeningBalanceInput,
+            balanceSuggestion = remember(pinStaffId, shiftHistory) { vm.getPinStaffBalanceSuggestion(pinStaffId) },
+            onOpeningBalanceChange = vm::updatePinOpeningBalanceInput,
             onSelectStaff = vm::selectPinStaff,
             onDigit = vm::onPinDigit,
             onBackspace = vm::onPinBackspace,
@@ -602,6 +729,9 @@ fun KifafAtelierApp(
                     onOpenDashboard = { vm.navigateTo(AtelierWorkspace.DASHBOARD) },
                     onOpenSettings = { vm.navigateTo(AtelierWorkspace.SETTINGS) },
                     onSwitchStaff = vm::openSwitchStaffOverlay,
+                    openShiftBalance = activeStaffOpenShift?.openingBalance,
+                    lastClosedBalance = activeStaffLastClosedShift?.closingBalance,
+                    onOpenShiftBalance = vm::openShiftClosingDialog,
                     isSuperAdmin = isSuperAdmin,
                     hasCloudAccount = activeCompany != null,
                     onSwitchCompany = onSwitchCompany,
@@ -865,11 +995,20 @@ fun KifafAtelierApp(
                                 retailSales = retailSales,
                                 expenses = expenses,
                                 products = products,
+                                staffList = staffList,
+                                activeStaff = activeStaff,
+                                shiftHistory = shiftHistory,
+                                activeOpenShift = activeStaffOpenShift,
+                                lastClosedShift = activeStaffLastClosedShift,
                                 weeklyReminders = weeklyReminders,
                                 callLogs = customerCallLogs,
                                 appAccessLogs = appAccessLogs,
                                 parseAbayas = vm::parseOrderAbayas,
                                 parseSaleItems = vm::parseSaleItems,
+                                getOrderAdvancePayMode = vm::getOrderAdvancePayMode,
+                                computeLiveMetricsForShift = vm::computeLiveMetricsForShift,
+                                onOpenShiftClosingDialog = vm::openShiftClosingDialog,
+                                onUpdateOpeningBalance = vm::updateActiveStaffOpeningBalance,
                                 onAddModel = { vm.openProductEditor(null) },
                                 onEditModel = { p -> vm.openProductEditor(p) },
                                 onBarcodeModel = { id -> vm.openBarcodePrinter(id) },
@@ -1053,6 +1192,21 @@ fun KifafAtelierApp(
             )
         }
     }
+
+    if (isShiftClosingDialogOpen) {
+        val liveMetrics = remember(activeStaffOpenShift, orders, retailSales, expenses, shiftHistory) {
+            vm.computeLiveMetricsForShift(activeStaffOpenShift)
+        }
+        ShiftBalanceDialog(
+            activeStaff = activeStaff,
+            openShift = activeStaffOpenShift,
+            lastClosedShift = activeStaffLastClosedShift,
+            liveMetrics = liveMetrics,
+            onUpdateOpeningBalance = vm::updateActiveStaffOpeningBalance,
+            onConfirmCloseShift = vm::confirmCloseShift,
+            onDismiss = vm::closeShiftClosingDialog
+        )
+    }
 }
 
 @Composable
@@ -1096,6 +1250,9 @@ private fun AtelierTopHeader(
     onOpenDashboard: () -> Unit,
     onOpenSettings: () -> Unit,
     onSwitchStaff: () -> Unit,
+    openShiftBalance: Double? = null,
+    lastClosedBalance: Double? = null,
+    onOpenShiftBalance: () -> Unit = {},
     isSuperAdmin: Boolean = false,
     hasCloudAccount: Boolean = false,
     onSwitchCompany: () -> Unit = {},
@@ -1130,7 +1287,11 @@ private fun AtelierTopHeader(
                             .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        val logoFile = logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                        val logoFile by produceState<File?>(initialValue = null, key1 = logoPath) {
+                            value = withContext(Dispatchers.IO) {
+                                logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                            }
+                        }
                         val fallbackPainter = painterResource(id = R.drawable.kifaf_brand_logo)
                         if (logoFile != null) {
                             AsyncImage(
@@ -1269,6 +1430,12 @@ private fun AtelierTopHeader(
                                 )
                             }
                             DropdownMenuItem(
+                                text = { Text("Account Shift & Cash Drawer") },
+                                leadingIcon = { Icon(Icons.Default.AccountBalanceWallet, contentDescription = null) },
+                                modifier = Modifier.testTag("menu_shift_balance"),
+                                onClick = { menuOpen = false; onOpenShiftBalance() }
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Switch Staff / Lock") },
                                 leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
                                 onClick = { menuOpen = false; onSwitchStaff() }
@@ -1294,6 +1461,52 @@ private fun AtelierTopHeader(
                             }
                         }
                     }
+                }
+            }
+            Surface(
+                color = NavySlate,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clickable(onClick = onOpenShiftBalance)
+                    .testTag("hdr_shift_balance_btn")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AccountBalanceWallet,
+                            contentDescription = "Account Shift Balance",
+                            tint = BurnishedGold,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        val openTxt = AtelierPrintManager.formatMoney(openShiftBalance ?: 0.0)
+                        val closeTxt = lastClosedBalance?.let { AtelierPrintManager.formatMoney(it) } ?: "—"
+                        Text(
+                            text = "Open: $openTxt  •  Last Close: $closeTxt",
+                            color = GoldLight,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "Close Shift →",
+                        color = BurnishedGold,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1
+                    )
                 }
             }
             Box(

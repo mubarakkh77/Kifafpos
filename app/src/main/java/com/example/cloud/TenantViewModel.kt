@@ -46,6 +46,11 @@ class TenantViewModel(
     private val _statusBanner = MutableSharedFlow<String>(extraBufferCapacity = 10)
     val statusBanner = _statusBanner.asSharedFlow()
 
+    private val _isBootstrapping = MutableStateFlow(true)
+    private val _retryTrigger = MutableStateFlow(0)
+    private var userExplicitlyLeftCompany = false
+    private var lastActiveCompany: CompanyTenant? = null
+
     val userProfile: StateFlow<UserProfile?> = repo.observeUserProfile(currentUserId)
         .catch { err ->
             val causes = generateSequence(err) { it.cause }
@@ -80,48 +85,96 @@ class TenantViewModel(
         MutableStateFlow(emptyList())
     }
 
-    val sessionState: StateFlow<TenantSessionState> = repo.observeUserProfile(currentUserId)
-        .flatMapLatest { profile ->
-            val activeId = profile?.activeCompanyId.orEmpty()
-            if (activeId.isBlank()) {
-                flowOf<TenantSessionState>(TenantSessionState.NeedsActivation)
+    val sessionState: StateFlow<TenantSessionState> = kotlinx.coroutines.flow.combine(
+        _isBootstrapping,
+        _retryTrigger
+    ) { bootstrapping, trigger -> bootstrapping to trigger }
+        .flatMapLatest { (bootstrapping, _) ->
+            if (bootstrapping) {
+                flowOf<TenantSessionState>(TenantSessionState.Loading)
             } else {
-                repo.observeCompany(activeId).map { company ->
-                    when {
-                        company == null -> TenantSessionState.NeedsActivation
-                        !company.isUsable() -> TenantSessionState.SuspendedOrExpired(company)
-                        else -> TenantSessionState.Active(company)
+                repo.observeUserProfile(currentUserId)
+                    .flatMapLatest { profile ->
+                        val activeId = profile?.activeCompanyId.orEmpty()
+                        if (activeId.isBlank()) {
+                            if (userExplicitlyLeftCompany) {
+                                flowOf<TenantSessionState>(TenantSessionState.NeedsActivation)
+                            } else {
+                                repo.observeUserCompanies(currentUserId).map { companies ->
+                                    val usable = companies.filter { it.isUsable() }
+                                    if (usable.size == 1) {
+                                        val only = usable.first()
+                                        lastActiveCompany = only
+                                        viewModelScope.launch { repo.switchActiveCompany(only.id) }
+                                        TenantSessionState.Active(only)
+                                    } else {
+                                        TenantSessionState.NeedsActivation
+                                    }
+                                }
+                            }
+                        } else {
+                            repo.observeCompany(activeId).map { company ->
+                                when {
+                                    company == null -> TenantSessionState.NeedsActivation
+                                    !company.isUsable() -> TenantSessionState.SuspendedOrExpired(company)
+                                    else -> {
+                                        lastActiveCompany = company
+                                        TenantSessionState.Active(company)
+                                    }
+                                }
+                            }
+                        }
                     }
-                }
+                    .catch { err ->
+                        val causes = generateSequence(err) { it.cause }
+                        val firestoreErr = causes.firstOrNull { it is FirebaseFirestoreException } as? FirebaseFirestoreException
+                        if (err is CancellationException && firestoreErr == null) {
+                            throw err
+                        }
+                        val cached = lastActiveCompany
+                        if (cached != null && firestoreErr?.code == FirebaseFirestoreException.Code.UNAVAILABLE) {
+                            emit(TenantSessionState.Active(cached))
+                        } else {
+                            val msg = firestoreErr?.localizedMessage ?: err.localizedMessage ?: "Failed to load company session"
+                            emit(TenantSessionState.Error(msg))
+                        }
+                    }
             }
-        }
-        .catch { err ->
-            val causes = generateSequence(err) { it.cause }
-            val firestoreErr = causes.firstOrNull { it is FirebaseFirestoreException } as? FirebaseFirestoreException
-            if (err is CancellationException && firestoreErr == null) {
-                throw err
-            }
-            val msg = firestoreErr?.localizedMessage ?: err.localizedMessage ?: "Failed to load company session"
-            emit(TenantSessionState.Error(msg))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TenantSessionState.Loading)
 
     init {
+        bootstrapSession()
+    }
+
+    private fun bootstrapSession() {
         viewModelScope.launch {
-            val profileRes = repo.ensureUserProfile(currentUserId, userEmail, userDisplayName)
-            val profile = profileRes.getOrNull()
-            if (isSuperAdmin && profile != null && profile.activeCompanyId.isBlank()) {
-                repo.bootstrapDefaultKifafCompany(ShopSettingsEntity())
+            _isBootstrapping.value = true
+            try {
+                val profileRes = repo.ensureUserProfile(currentUserId, userEmail, userDisplayName)
+                val profile = profileRes.getOrNull()
+                if (isSuperAdmin && profile != null && profile.activeCompanyId.isBlank() && !userExplicitlyLeftCompany) {
+                    repo.bootstrapDefaultKifafCompany(ShopSettingsEntity())
+                }
+            } finally {
+                _isBootstrapping.value = false
             }
         }
     }
 
+    fun retrySession() {
+        bootstrapSession()
+        _retryTrigger.value += 1
+    }
+
     fun activateByCode(rawCode: String) {
         viewModelScope.launch {
+            userExplicitlyLeftCompany = false
             _isBusy.value = true
             val res = repo.activateCompanyByCode(rawCode)
             _isBusy.value = false
             res.onSuccess { c ->
+                lastActiveCompany = c
                 _statusBanner.tryEmit("Activated ${c.shopName} (${c.companyCode})")
             }.onFailure { err ->
                 _statusBanner.tryEmit(err.message ?: "Activation failed")
@@ -131,6 +184,7 @@ class TenantViewModel(
 
     fun switchCompany(companyId: String) {
         viewModelScope.launch {
+            userExplicitlyLeftCompany = false
             _isBusy.value = true
             val res = repo.switchActiveCompany(companyId)
             _isBusy.value = false
@@ -142,6 +196,8 @@ class TenantViewModel(
 
     fun leaveCompanySelection() {
         viewModelScope.launch {
+            userExplicitlyLeftCompany = true
+            lastActiveCompany = null
             _isBusy.value = true
             repo.switchActiveCompany("")
             _isBusy.value = false

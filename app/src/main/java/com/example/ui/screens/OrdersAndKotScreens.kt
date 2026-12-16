@@ -294,7 +294,10 @@ fun OrdersAndDeliveryScreen(
                             }
                             Button(
                                 onClick = onNewOrderClick,
-                                colors = ButtonDefaults.buttonColors(containerColor = GoldDark),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                                    contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                                ),
                                 contentPadding = PaddingValues(horizontal = 10.dp)
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -354,7 +357,7 @@ fun OrdersAndDeliveryScreen(
                                 containerColor = if (activeTab == 1) BurnishedGold else kc.cardBg,
                                 contentColor = if (activeTab == 1) NavyObsidian else kc.textPrimary
                             ),
-                            border = BorderStroke(1.dp, if (activeTab == 1) GoldDark else kc.slateBorder),
+                            border = BorderStroke(1.dp, if (activeTab == 1) (if (kc.isDark) BurnishedGold else GoldDark) else kc.slateBorder),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                             modifier = Modifier.weight(1f).height(36.dp).testTag("tab_clients_vip")
                         ) {
@@ -867,7 +870,7 @@ fun OrdersAndDeliveryScreen(
                                 },
                                 border = BorderStroke(
                                     1.2.dp,
-                                    if (o.status == OrderStatus.READY_FOR_DISPATCH) GoldDark else kc.emerald
+                                    if (o.status == OrderStatus.READY_FOR_DISPATCH) (if (kc.isDark) BurnishedGold else GoldDark) else kc.emerald
                                 ),
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     containerColor = if (o.status == OrderStatus.READY_FOR_DISPATCH) kc.amberSoft else kc.emeraldSoft,
@@ -888,7 +891,7 @@ fun OrdersAndDeliveryScreen(
                                             message = AtelierPrintManager.buildDueReminderWhatsAppMessage(shop, o)
                                         )
                                     },
-                                    border = BorderStroke(1.2.dp, GoldDark),
+                                    border = BorderStroke(1.2.dp, if (kc.isDark) BurnishedGold else GoldDark),
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         containerColor = kc.amberSoft,
                                         contentColor = kc.amberOnSoft
@@ -913,8 +916,8 @@ fun OrdersAndDeliveryScreen(
                                 if (!isRefunded) {
                                     OutlinedButton(
                                         onClick = { orderToRefund = o },
-                                        border = BorderStroke(1.dp, AmberHighlight),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AmberHighlight),
+                                        border = BorderStroke(1.dp, kc.amber),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = kc.amber),
                                         modifier = Modifier.testTag("refund_order_${o.invoiceNo}")
                                     ) {
                                         Icon(Icons.Default.Undo, contentDescription = null, modifier = Modifier.size(15.dp))

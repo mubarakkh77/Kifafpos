@@ -77,6 +77,7 @@ import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.LocalKifafColors
+import com.example.ui.theme.NavyObsidian
 import com.example.ui.theme.PureWhite
 import com.example.util.AtelierPrintManager
 import java.text.SimpleDateFormat
@@ -319,7 +320,10 @@ fun LazyListScope.vatAndExpensesItems(
                             onClick = {
                                 pdfLauncher.launch("KIFAF_Monthly_Report_${selectedYearMonth}.pdf")
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                                contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                            ),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f).testTag("download_vat_pdf_btn")
@@ -452,7 +456,10 @@ fun LazyListScope.vatAndExpensesItems(
                     }
                     Button(
                         onClick = onOpenAddExpense,
-                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                            contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                        ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.testTag("add_expense_button")
@@ -685,7 +692,7 @@ fun AddExpenseDialog(
                         Checkbox(
                             checked = includesVat,
                             onCheckedChange = { includesVat = it },
-                            colors = CheckboxDefaults.colors(checkedColor = GoldDark)
+                            colors = CheckboxDefaults.colors(checkedColor = if (kc.isDark) BurnishedGold else GoldDark)
                         )
                         Column {
                             Text("Includes 5% UAE Input VAT", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = kc.textPrimary)

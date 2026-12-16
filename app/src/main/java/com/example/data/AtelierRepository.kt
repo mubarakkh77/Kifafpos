@@ -13,11 +13,14 @@ import com.example.util.FullBackupManager
 import com.example.util.HtmlReplicaExporter
 import com.example.util.IntercomCallDto
 import com.example.util.SketchAndImageUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -54,32 +57,34 @@ class AtelierRepository(
     val retailSales: Flow<List<RetailSaleEntity>> = dao.observeRetailSales()
     val expenses: Flow<List<ExpenseEntity>> = dao.observeExpenses()
 
-    suspend fun ensureSeeded() {
+    suspend fun ensureSeeded(isDefaultKifaf: Boolean = true) = withContext(Dispatchers.IO) {
         val currentShop = dao.getShopSettings()
-        if (currentShop == null) {
+        if (currentShop == null && isDefaultKifaf) {
             dao.upsertShopSettings(ShopSettingsEntity())
         }
 
-        if (dao.getStaffOnce().isEmpty()) {
-            dao.upsertAllStaff(
-                listOf(
-                    StaffEntity("st1", "Mubarak", "admin", "Owner / Admin", "9988", "M"),
-                    StaffEntity("st2", "Fatima", "front_desk", "Front Desk / Sales", "1234", "F"),
-                    StaffEntity("st3", "Master Raheem", "cutting_master", "Cutting Master", "4455", "R"),
-                    StaffEntity("st4", "Ahmed", "delivery", "Tailor / POS", "7788", "A")
+        if (isDefaultKifaf) {
+            if (dao.getStaffOnce().isEmpty()) {
+                dao.upsertAllStaff(
+                    listOf(
+                        StaffEntity("st1", "Mubarak", "admin", "Owner / Admin", "9988", "M"),
+                        StaffEntity("st2", "Fatima", "front_desk", "Front Desk / Sales", "1234", "F"),
+                        StaffEntity("st3", "Master Raheem", "cutting_master", "Cutting Master", "4455", "R"),
+                        StaffEntity("st4", "Ahmed", "delivery", "Tailor / POS", "7788", "A")
+                    )
                 )
-            )
-        }
+            }
 
-        if (dao.getTailorsOnce().isEmpty()) {
-            dao.upsertAllTailors(
-                listOf(
-                    TailorEntity("t1", "Master Raheem (معلم رحيم)", 45.0),
-                    TailorEntity("t2", "Master Bilal (معلم بلال)", 45.0),
-                    TailorEntity("t3", "Master Ismail (معلم إسماعيل)", 50.0),
-                    TailorEntity("t4", "Master Tariq (معلم طارق)", 45.0)
+            if (dao.getTailorsOnce().isEmpty()) {
+                dao.upsertAllTailors(
+                    listOf(
+                        TailorEntity("t1", "Master Raheem (معلم رحيم)", 45.0),
+                        TailorEntity("t2", "Master Bilal (معلم بلال)", 45.0),
+                        TailorEntity("t3", "Master Ismail (معلم إسماعيل)", 50.0),
+                        TailorEntity("t4", "Master Tariq (معلم طارق)", 45.0)
+                    )
                 )
-            )
+            }
         }
 
         val existingCats = dao.getCategoriesOnce()
@@ -101,48 +106,50 @@ class AtelierRepository(
             }
         }
 
-        val existingProducts = dao.getProductsOnce()
-        if (existingProducts.isEmpty()) {
-            val (p1Img, p1Sk) = SketchAndImageUtils.generateSampleAbayaAssets(context, "bisht", "KFF-101")
-            val (p2Img, p2Sk) = SketchAndImageUtils.generateSampleAbayaAssets(context, "pearl", "KFF-102")
-            val (p3Img, p3Sk) = SketchAndImageUtils.generateSampleAbayaAssets(context, "linen", "KFF-103")
-            val (p4Img, p4Sk) = SketchAndImageUtils.generateSampleAbayaAssets(context, "velvet", "KFF-104")
-            val rm1Img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "dress", "RM-101")
-            val rm2Img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "coord", "RM-102")
-            val rm3Img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "scarf", "RM-103")
+        if (isDefaultKifaf) {
+            val existingProducts = dao.getProductsOnce()
+            if (existingProducts.isEmpty()) {
+                val (p1Img, p1Sk) = SketchAndImageUtils.generateSampleAbayaAssets(context, "bisht", "KFF-101")
+                val (p2Img, p2Sk) = SketchAndImageUtils.generateSampleAbayaAssets(context, "pearl", "KFF-102")
+                val (p3Img, p3Sk) = SketchAndImageUtils.generateSampleAbayaAssets(context, "linen", "KFF-103")
+                val (p4Img, p4Sk) = SketchAndImageUtils.generateSampleAbayaAssets(context, "velvet", "KFF-104")
+                val rm1Img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "dress", "RM-101")
+                val rm2Img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "coord", "RM-102")
+                val rm3Img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "scarf", "RM-103")
 
-            dao.upsertAllProducts(
-                listOf(
-                    ProductEntity("p1", "KFF-101", "890100101", "Royal Nada Bisht", "Japanese Royal Nada", "cat_abayas", 750.0, 340.0, 5.0, 12, true, p1Img, p1Sk),
-                    ProductEntity("p2", "KFF-102", "890100102", "Pearl Cuff Classic", "Korean Zoom Crepe", "cat_abayas", 680.0, 290.0, 5.0, 10, true, p2Img, p2Sk),
-                    ProductEntity("p3", "KFF-103", "890100103", "Dubai Linen Open", "Premium Emirati Linen", "cat_abayas", 590.0, 245.0, 5.0, 8, true, p3Img, p3Sk),
-                    ProductEntity("p4", "KFF-104", "890100104", "Velvet Trim Formal", "Silk Velvet & Crepe", "cat_abayas", 820.0, 390.0, 5.0, 6, true, p4Img, p4Sk),
-                    ProductEntity("rm1", "RM-101", "890200101", "Ready-Made Maxi Dress", "Breathable Soft Crepe", "cat_readymade", 280.0, 120.0, 5.0, 15, true, rm1Img, ""),
-                    ProductEntity("rm2", "RM-102", "890200102", "Ready-Made Linen Co-ord Set", "Emirati Linen Blend", "cat_clothing", 320.0, 140.0, 5.0, 12, true, rm2Img, ""),
-                    ProductEntity("rm3", "RM-103", "890200103", "Silk Chiffon Sheila & Pin Set", "Premium Silk Chiffon", "cat_accessories", 120.0, 45.0, 5.0, 20, true, rm3Img, "")
+                dao.upsertAllProducts(
+                    listOf(
+                        ProductEntity("p1", "KFF-101", "890100101", "Royal Nada Bisht", "Japanese Royal Nada", "cat_abayas", 750.0, 340.0, 5.0, 12, true, p1Img, p1Sk),
+                        ProductEntity("p2", "KFF-102", "890100102", "Pearl Cuff Classic", "Korean Zoom Crepe", "cat_abayas", 680.0, 290.0, 5.0, 10, true, p2Img, p2Sk),
+                        ProductEntity("p3", "KFF-103", "890100103", "Dubai Linen Open", "Premium Emirati Linen", "cat_abayas", 590.0, 245.0, 5.0, 8, true, p3Img, p3Sk),
+                        ProductEntity("p4", "KFF-104", "890100104", "Velvet Trim Formal", "Silk Velvet & Crepe", "cat_abayas", 820.0, 390.0, 5.0, 6, true, p4Img, p4Sk),
+                        ProductEntity("rm1", "RM-101", "890200101", "Ready-Made Maxi Dress", "Breathable Soft Crepe", "cat_readymade", 280.0, 120.0, 5.0, 15, true, rm1Img, ""),
+                        ProductEntity("rm2", "RM-102", "890200102", "Ready-Made Linen Co-ord Set", "Emirati Linen Blend", "cat_clothing", 320.0, 140.0, 5.0, 12, true, rm2Img, ""),
+                        ProductEntity("rm3", "RM-103", "890200103", "Silk Chiffon Sheila & Pin Set", "Premium Silk Chiffon", "cat_accessories", 120.0, 45.0, 5.0, 20, true, rm3Img, "")
+                    )
                 )
-            )
-        } else {
-            val legacyReadyDefaults = mapOf(
-                "rm1" to "Classic Plain Sada Abaya",
-                "rm2" to "Everyday Closed Ready Abaya",
-                "rm3" to "Sada Umrah / Daily Set"
-            )
-            val updates = mutableListOf<ProductEntity>()
-            existingProducts.firstOrNull { it.id == "rm1" && it.name == legacyReadyDefaults["rm1"] }?.let { old ->
-                val img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "dress", "RM-101")
-                updates += old.copy(name = "Ready-Made Maxi Dress", fabric = "Breathable Soft Crepe", categoryId = "cat_readymade", imagePath = img, sketchPath = "")
-            }
-            existingProducts.firstOrNull { it.id == "rm2" && it.name == legacyReadyDefaults["rm2"] }?.let { old ->
-                val img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "coord", "RM-102")
-                updates += old.copy(name = "Ready-Made Linen Co-ord Set", fabric = "Emirati Linen Blend", categoryId = "cat_clothing", imagePath = img, sketchPath = "")
-            }
-            existingProducts.firstOrNull { it.id == "rm3" && it.name == legacyReadyDefaults["rm3"] }?.let { old ->
-                val img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "scarf", "RM-103")
-                updates += old.copy(name = "Silk Chiffon Sheila & Pin Set", fabric = "Premium Silk Chiffon", categoryId = "cat_accessories", sellPrice = 120.0, buyCost = 45.0, imagePath = img, sketchPath = "")
-            }
-            if (updates.isNotEmpty()) {
-                dao.upsertAllProducts(updates)
+            } else {
+                val legacyReadyDefaults = mapOf(
+                    "rm1" to "Classic Plain Sada Abaya",
+                    "rm2" to "Everyday Closed Ready Abaya",
+                    "rm3" to "Sada Umrah / Daily Set"
+                )
+                val updates = mutableListOf<ProductEntity>()
+                existingProducts.firstOrNull { it.id == "rm1" && it.name == legacyReadyDefaults["rm1"] }?.let { old ->
+                    val img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "dress", "RM-101")
+                    updates += old.copy(name = "Ready-Made Maxi Dress", fabric = "Breathable Soft Crepe", categoryId = "cat_readymade", imagePath = img, sketchPath = "")
+                }
+                existingProducts.firstOrNull { it.id == "rm2" && it.name == legacyReadyDefaults["rm2"] }?.let { old ->
+                    val img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "coord", "RM-102")
+                    updates += old.copy(name = "Ready-Made Linen Co-ord Set", fabric = "Emirati Linen Blend", categoryId = "cat_clothing", imagePath = img, sketchPath = "")
+                }
+                existingProducts.firstOrNull { it.id == "rm3" && it.name == legacyReadyDefaults["rm3"] }?.let { old ->
+                    val img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "scarf", "RM-103")
+                    updates += old.copy(name = "Silk Chiffon Sheila & Pin Set", fabric = "Premium Silk Chiffon", categoryId = "cat_accessories", sellPrice = 120.0, buyCost = 45.0, imagePath = img, sketchPath = "")
+                }
+                if (updates.isNotEmpty()) {
+                    dao.upsertAllProducts(updates)
+                }
             }
         }
     }
@@ -294,57 +301,379 @@ class AtelierRepository(
     }
 
     // ==================== CRUD OPERATIONS ====================
-    suspend fun saveCategory(category: CategoryEntity) {
+    suspend fun saveCategory(category: CategoryEntity) = withContext(Dispatchers.IO) {
         dao.upsertCategory(category)
     }
 
-    suspend fun deleteCategory(id: String) {
+    suspend fun deleteCategory(id: String) = withContext(Dispatchers.IO) {
         dao.deleteCategoryById(id)
     }
 
-    suspend fun saveTailor(tailor: TailorEntity) {
+    suspend fun saveTailor(tailor: TailorEntity) = withContext(Dispatchers.IO) {
         dao.upsertTailor(tailor)
     }
 
-    suspend fun deleteTailor(id: String) {
+    suspend fun deleteTailor(id: String) = withContext(Dispatchers.IO) {
         dao.deleteTailorById(id)
     }
 
-    suspend fun setActiveStaff(staffId: String) {
+    suspend fun setActiveStaff(staffId: String) = withContext(Dispatchers.IO) {
         val current = dao.getShopSettings() ?: ShopSettingsEntity()
         dao.upsertShopSettings(current.copy(activeStaffId = staffId))
     }
 
-    suspend fun saveProduct(product: ProductEntity) {
+    suspend fun saveProduct(product: ProductEntity) = withContext(Dispatchers.IO) {
         dao.upsertProduct(product)
     }
 
-    suspend fun saveShopSettings(settings: ShopSettingsEntity) {
+    suspend fun saveShopSettings(settings: ShopSettingsEntity) = withContext(Dispatchers.IO) {
         dao.upsertShopSettings(settings)
     }
 
-    suspend fun bindCompanyTenant(company: CompanyTenant): Boolean {
+    private fun snapshotFileForCompany(companyId: String): File {
+        val dir = File(context.filesDir, "tenant_snapshots").apply { mkdirs() }
+        val clean = companyId.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_").ifBlank { "default" }
+        return File(dir, "$clean.json")
+    }
+
+    private suspend fun saveCurrentRoomSnapshot(companyId: String) {
+        if (companyId.isBlank()) return
+        runCatching {
+            val shop = dao.getShopSettings() ?: ShopSettingsEntity()
+            val staff = dao.getStaffOnce()
+            val tailors = dao.getTailorsOnce()
+            val categories = dao.getCategoriesOnce()
+            val products = dao.getProductsOnce()
+            val orders = dao.getOrdersOnce()
+            val sales = dao.getRetailSalesOnce()
+            val expenses = dao.getExpensesOnce()
+            val deleted = dao.getDeletedBillsOnce()
+
+            val root = JSONObject().apply {
+                put("shop", JSONObject().apply {
+                    put("name", shop.name)
+                    put("nameAr", shop.nameAr)
+                    put("trn", shop.trn)
+                    put("phone", shop.phone)
+                    put("address", shop.address)
+                    put("logoPath", shop.logoPath)
+                    put("webhookUrl", shop.webhookUrl)
+                    put("tailorPointer", shop.tailorPointer)
+                    put("activeStaffId", shop.activeStaffId)
+                    put("nextOrderNumber", shop.nextOrderNumber)
+                })
+                put("staff", JSONArray().apply {
+                    staff.forEach { s ->
+                        put(JSONObject().apply {
+                            put("id", s.id); put("name", s.name); put("role", s.role)
+                            put("roleLabel", s.roleLabel); put("pin", s.pin); put("avatar", s.avatar)
+                        })
+                    }
+                })
+                put("tailors", JSONArray().apply {
+                    tailors.forEach { t ->
+                        put(JSONObject().apply { put("id", t.id); put("name", t.name); put("rate", t.rate) })
+                    }
+                })
+                put("categories", JSONArray().apply {
+                    categories.forEach { c ->
+                        put(JSONObject().apply { put("id", c.id); put("name", c.name); put("colorHex", c.colorHex) })
+                    }
+                })
+                put("products", JSONArray().apply {
+                    products.forEach { p ->
+                        put(JSONObject().apply {
+                            put("id", p.id); put("modelNumber", p.modelNumber); put("barcode", p.barcode)
+                            put("name", p.name); put("fabric", p.fabric); put("categoryId", p.categoryId)
+                            put("sellPrice", p.sellPrice); put("buyCost", p.buyCost); put("vat", p.vat)
+                            put("stock", p.stock); put("active", p.active)
+                            put("imagePath", p.imagePath); put("sketchPath", p.sketchPath)
+                        })
+                    }
+                })
+                put("orders", JSONArray().apply {
+                    orders.forEach { o ->
+                        put(JSONObject().apply {
+                            put("invoiceNo", o.invoiceNo); put("customerName", o.customerName)
+                            put("mobile", o.mobile); put("staff", o.staff); put("deliveryDate", o.deliveryDate)
+                            put("netTotal", o.netTotal); put("vat", o.vat); put("grossTotal", o.grossTotal)
+                            put("advancePaid", o.advancePaid); put("balanceDue", o.balanceDue)
+                            put("status", o.status); put("dateIso", o.dateIso); put("createdAtMillis", o.createdAtMillis)
+                            put("deliveredDateIso", o.deliveredDateIso ?: "")
+                            put("deliveredPaymentMethod", o.deliveredPaymentMethod ?: "")
+                            put("finalSettlementPaid", o.finalSettlementPaid)
+                            put("abayasJson", o.abayasJson)
+                            put("refundAmount", o.refundAmount)
+                            put("refundReason", o.refundReason ?: "")
+                            put("refundedDateIso", o.refundedDateIso ?: "")
+                        })
+                    }
+                })
+                put("retailSales", JSONArray().apply {
+                    sales.forEach { s ->
+                        put(JSONObject().apply {
+                            put("receiptNo", s.receiptNo); put("dateIso", s.dateIso)
+                            put("createdAtMillis", s.createdAtMillis); put("staff", s.staff)
+                            put("paymentMode", s.paymentMode); put("itemsJson", s.itemsJson)
+                            put("subtotal", s.subtotal); put("vat", s.vat); put("grossTotal", s.grossTotal)
+                            put("status", s.status); put("refundAmount", s.refundAmount)
+                            put("refundReason", s.refundReason ?: "")
+                            put("refundedDateIso", s.refundedDateIso ?: "")
+                        })
+                    }
+                })
+                put("expenses", JSONArray().apply {
+                    expenses.forEach { e ->
+                        put(JSONObject().apply {
+                            put("id", e.id); put("title", e.title); put("category", e.category)
+                            put("amount", e.amount); put("vatAmount", e.vatAmount)
+                            put("paymentMode", e.paymentMode); put("notes", e.notes)
+                            put("staff", e.staff); put("dateIso", e.dateIso); put("createdAtMillis", e.createdAtMillis)
+                        })
+                    }
+                })
+                put("deletedBills", JSONArray().apply {
+                    deleted.forEach { d ->
+                        put(JSONObject().apply {
+                            put("billId", d.billId); put("billType", d.billType)
+                            put("deletedAtMillis", d.deletedAtMillis); put("syncedToCloud", d.syncedToCloud)
+                        })
+                    }
+                })
+            }
+            snapshotFileForCompany(companyId).writeText(root.toString(), Charsets.UTF_8)
+        }
+    }
+
+    private suspend fun restoreCompanySnapshotIfPresent(companyId: String): Boolean {
+        val file = snapshotFileForCompany(companyId)
+        if (!file.exists()) return false
+        return runCatching {
+            val root = JSONObject(file.readText(Charsets.UTF_8))
+            root.optJSONObject("shop")?.let { s ->
+                dao.upsertShopSettings(
+                    ShopSettingsEntity(
+                        id = 1,
+                        name = s.optString("name"),
+                        nameAr = s.optString("nameAr"),
+                        trn = s.optString("trn"),
+                        phone = s.optString("phone"),
+                        address = s.optString("address"),
+                        logoPath = s.optString("logoPath"),
+                        webhookUrl = s.optString("webhookUrl"),
+                        tailorPointer = s.optInt("tailorPointer", 0),
+                        activeStaffId = s.optString("activeStaffId"),
+                        nextOrderNumber = s.optInt("nextOrderNumber", 1).coerceAtLeast(1)
+                    )
+                )
+            }
+            root.optJSONArray("staff")?.let { arr ->
+                val list = (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONObject(i)?.let { o ->
+                        StaffEntity(
+                            id = o.optString("id"),
+                            name = o.optString("name"),
+                            role = o.optString("role"),
+                            roleLabel = o.optString("roleLabel"),
+                            pin = o.optString("pin"),
+                            avatar = o.optString("avatar")
+                        )
+                    }
+                }
+                if (list.isNotEmpty()) dao.upsertAllStaff(list)
+            }
+            root.optJSONArray("tailors")?.let { arr ->
+                val list = (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONObject(i)?.let { o ->
+                        TailorEntity(o.optString("id"), o.optString("name"), o.optDouble("rate", 45.0))
+                    }
+                }
+                if (list.isNotEmpty()) dao.upsertAllTailors(list)
+            }
+            root.optJSONArray("categories")?.let { arr ->
+                val list = (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONObject(i)?.let { o ->
+                        CategoryEntity(o.optString("id"), o.optString("name"), o.optLong("colorHex", 0xFF0F766EL))
+                    }
+                }
+                if (list.isNotEmpty()) dao.upsertAllCategories(list)
+            }
+            root.optJSONArray("products")?.let { arr ->
+                val list = (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONObject(i)?.let { o ->
+                        ProductEntity(
+                            id = o.optString("id"),
+                            modelNumber = o.optString("modelNumber"),
+                            barcode = o.optString("barcode"),
+                            name = o.optString("name"),
+                            fabric = o.optString("fabric"),
+                            categoryId = o.optString("categoryId"),
+                            sellPrice = o.optDouble("sellPrice", 0.0),
+                            buyCost = o.optDouble("buyCost", 0.0),
+                            vat = o.optDouble("vat", 5.0),
+                            stock = o.optInt("stock", 0),
+                            active = o.optBoolean("active", true),
+                            imagePath = o.optString("imagePath"),
+                            sketchPath = o.optString("sketchPath")
+                        )
+                    }
+                }
+                if (list.isNotEmpty()) dao.upsertAllProducts(list)
+            }
+            root.optJSONArray("orders")?.let { arr ->
+                val list = (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONObject(i)?.let { o ->
+                        OrderEntity(
+                            invoiceNo = o.optString("invoiceNo"),
+                            customerName = o.optString("customerName"),
+                            mobile = o.optString("mobile"),
+                            staff = o.optString("staff"),
+                            deliveryDate = o.optString("deliveryDate"),
+                            netTotal = o.optDouble("netTotal", 0.0),
+                            vat = o.optDouble("vat", 0.0),
+                            grossTotal = o.optDouble("grossTotal", 0.0),
+                            advancePaid = o.optDouble("advancePaid", 0.0),
+                            balanceDue = o.optDouble("balanceDue", 0.0),
+                            status = o.optString("status"),
+                            dateIso = o.optString("dateIso"),
+                            createdAtMillis = o.optLong("createdAtMillis", 0L),
+                            deliveredDateIso = o.optString("deliveredDateIso").takeIf { it.isNotBlank() },
+                            deliveredPaymentMethod = o.optString("deliveredPaymentMethod").takeIf { it.isNotBlank() },
+                            finalSettlementPaid = o.optDouble("finalSettlementPaid", 0.0),
+                            abayasJson = o.optString("abayasJson", "[]"),
+                            refundAmount = o.optDouble("refundAmount", 0.0),
+                            refundReason = o.optString("refundReason").takeIf { it.isNotBlank() },
+                            refundedDateIso = o.optString("refundedDateIso").takeIf { it.isNotBlank() }
+                        )
+                    }
+                }
+                if (list.isNotEmpty()) dao.upsertAllOrders(list)
+            }
+            root.optJSONArray("retailSales")?.let { arr ->
+                val list = (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONObject(i)?.let { o ->
+                        RetailSaleEntity(
+                            receiptNo = o.optString("receiptNo"),
+                            dateIso = o.optString("dateIso"),
+                            createdAtMillis = o.optLong("createdAtMillis", 0L),
+                            staff = o.optString("staff"),
+                            paymentMode = o.optString("paymentMode"),
+                            itemsJson = o.optString("itemsJson", "[]"),
+                            subtotal = o.optDouble("subtotal", 0.0),
+                            vat = o.optDouble("vat", 0.0),
+                            grossTotal = o.optDouble("grossTotal", 0.0),
+                            status = o.optString("status", "Paid"),
+                            refundAmount = o.optDouble("refundAmount", 0.0),
+                            refundReason = o.optString("refundReason").takeIf { it.isNotBlank() },
+                            refundedDateIso = o.optString("refundedDateIso").takeIf { it.isNotBlank() }
+                        )
+                    }
+                }
+                if (list.isNotEmpty()) dao.upsertAllRetailSales(list)
+            }
+            root.optJSONArray("expenses")?.let { arr ->
+                val list = (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONObject(i)?.let { o ->
+                        ExpenseEntity(
+                            id = o.optString("id"),
+                            title = o.optString("title"),
+                            category = o.optString("category"),
+                            amount = o.optDouble("amount", 0.0),
+                            vatAmount = o.optDouble("vatAmount", 0.0),
+                            paymentMode = o.optString("paymentMode"),
+                            notes = o.optString("notes"),
+                            staff = o.optString("staff"),
+                            dateIso = o.optString("dateIso"),
+                            createdAtMillis = o.optLong("createdAtMillis", 0L)
+                        )
+                    }
+                }
+                if (list.isNotEmpty()) dao.upsertAllExpenses(list)
+            }
+            root.optJSONArray("deletedBills")?.let { arr ->
+                val list = (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONObject(i)?.let { o ->
+                        DeletedBillEntity(
+                            billId = o.optString("billId"),
+                            billType = o.optString("billType", "BESPOKE"),
+                            deletedAtMillis = o.optLong("deletedAtMillis", 0L),
+                            syncedToCloud = o.optBoolean("syncedToCloud", true)
+                        )
+                    }
+                }
+                if (list.isNotEmpty()) dao.upsertAllDeletedBills(list)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun looksLikeLeakedKifafStaff(staff: List<StaffEntity>): Boolean {
+        if (staff.isEmpty() || staff.size > 4) return false
+        val kifafIds = setOf("st1", "st2", "st3", "st4")
+        val hasMubarak = staff.any { it.id == "st1" && it.name.equals("Mubarak", ignoreCase = true) && it.pin == "9988" }
+        return hasMubarak && staff.all { it.id in kifafIds }
+    }
+
+    suspend fun bindCompanyTenant(company: CompanyTenant): Boolean = withContext(Dispatchers.IO) {
         val prefs = context.getSharedPreferences("kifaf_tenant_prefs", Context.MODE_PRIVATE)
         val prevId = prefs.getString("bound_company_id", "").orEmpty()
         val isDefaultKifaf = company.companyCode.equals(DEFAULT_KIFAF_COMPANY_CODE, ignoreCase = true) ||
             company.id == DEFAULT_KIFAF_COMPANY_ID
-        val switched = (prevId.isNotEmpty() && prevId != company.id) || (prevId.isEmpty() && !isDefaultKifaf)
+        val switchingBetweenCompanies = prevId.isNotEmpty() && prevId != company.id
+        val firstNonKifafBind = prevId.isEmpty() && !isDefaultKifaf
+        val existingLeakedNonKifaf = !isDefaultKifaf && (
+            looksLikeLeakedKifafStaff(dao.getStaffOnce()) ||
+                (dao.getShopSettings()?.webhookUrl == DEFAULT_WEBHOOK_URL && company.webhookUrl.trim() != DEFAULT_WEBHOOK_URL)
+            )
+        val switched = switchingBetweenCompanies || firstNonKifafBind || existingLeakedNonKifaf
 
         val db = AppDatabase.getInstance(context)
+        if (switchingBetweenCompanies) {
+            saveCurrentRoomSnapshot(prevId)
+        }
+
+        var snapshotRestored = false
         db.withTransaction {
-            if (switched) {
+            if (switchingBetweenCompanies) {
                 dao.clearOrders()
                 dao.clearRetailSales()
                 dao.clearExpenses()
                 dao.clearDeletedBills()
+                dao.clearProducts()
+                dao.clearCategories()
+                dao.clearTailors()
+                dao.clearStaff()
+            } else if (firstNonKifafBind || existingLeakedNonKifaf) {
+                dao.clearOrders()
+                dao.clearRetailSales()
+                dao.clearExpenses()
+                dao.clearDeletedBills()
+                if (existingLeakedNonKifaf || looksLikeLeakedKifafStaff(dao.getStaffOnce())) {
+                    dao.clearStaff()
+                    dao.clearTailors()
+                    dao.clearProducts()
+                }
             }
-            val current = dao.getShopSettings() ?: ShopSettingsEntity()
+
+            if (switchingBetweenCompanies || firstNonKifafBind) {
+                snapshotRestored = restoreCompanySnapshotIfPresent(company.id)
+            }
+
+            val current = dao.getShopSettings() ?: if (isDefaultKifaf) ShopSettingsEntity() else ShopSettingsEntity(
+                name = company.shopName,
+                nameAr = company.shopNameAr,
+                trn = company.trn,
+                phone = company.phone,
+                address = company.address,
+                webhookUrl = company.webhookUrl.trim(),
+                activeStaffId = ""
+            )
             val resolvedWebhook = when {
                 company.webhookUrl.isNotBlank() -> company.webhookUrl.trim()
                 isDefaultKifaf -> current.webhookUrl.ifBlank { DEFAULT_WEBHOOK_URL }
-                else -> ""
+                else -> if (snapshotRestored) current.webhookUrl else ""
             }
-            val resolvedNextOrder = if (prevId == company.id) {
+            val resolvedNextOrder = if (prevId == company.id || snapshotRestored) {
                 maxOf(current.nextOrderNumber, company.nextOrderNumber.toInt().coerceAtLeast(1))
             } else {
                 company.nextOrderNumber.toInt().coerceAtLeast(1)
@@ -352,25 +681,32 @@ class AtelierRepository(
             val resolvedNameAr = when {
                 company.shopNameAr.isNotBlank() -> company.shopNameAr
                 isDefaultKifaf -> current.nameAr
-                else -> ""
+                else -> if (snapshotRestored) current.nameAr else ""
             }
             val resolvedTrn = when {
                 company.trn.isNotBlank() -> company.trn
                 isDefaultKifaf -> current.trn
-                else -> ""
+                else -> if (snapshotRestored) current.trn else ""
             }
             val resolvedPhone = when {
                 company.phone.isNotBlank() -> company.phone
                 isDefaultKifaf -> current.phone
-                else -> ""
+                else -> if (snapshotRestored) current.phone else ""
             }
             val resolvedAddress = when {
                 company.address.isNotBlank() -> company.address
                 isDefaultKifaf -> current.address
-                else -> ""
+                else -> if (snapshotRestored) current.address else ""
+            }
+            val currentStaff = dao.getStaffOnce()
+            val resolvedActiveStaffId = when {
+                currentStaff.isEmpty() -> ""
+                currentStaff.any { it.id == current.activeStaffId } -> current.activeStaffId
+                else -> currentStaff.first().id
             }
             dao.upsertShopSettings(
                 current.copy(
+                    id = 1,
                     name = company.shopName.ifBlank { current.name },
                     nameAr = resolvedNameAr,
                     trn = resolvedTrn,
@@ -378,19 +714,65 @@ class AtelierRepository(
                     address = resolvedAddress,
                     webhookUrl = resolvedWebhook,
                     nextOrderNumber = resolvedNextOrder,
-                    logoPath = if (switched && !isDefaultKifaf) "" else current.logoPath
+                    activeStaffId = resolvedActiveStaffId,
+                    logoPath = if (!isDefaultKifaf && !snapshotRestored && switched) "" else current.logoPath
                 )
             )
         }
+        ensureSeeded(isDefaultKifaf = isDefaultKifaf)
         prefs.edit().putString("bound_company_id", company.id).apply()
-        return switched
+        if (switchingBetweenCompanies || firstNonKifafBind || existingLeakedNonKifaf) {
+            saveCurrentRoomSnapshot(company.id)
+        }
+        return@withContext switched
     }
 
-    suspend fun saveStaff(staff: StaffEntity) {
+    suspend fun completeCompanyOnboarding(
+        company: CompanyTenant,
+        shopName: String,
+        shopNameAr: String,
+        phone: String,
+        trn: String,
+        address: String,
+        staffToCreate: List<StaffEntity>,
+        tailorsToCreate: List<TailorEntity>,
+        activeStaffId: String
+    ) = withContext(Dispatchers.IO) {
+        val db = AppDatabase.getInstance(context)
+        db.withTransaction {
+            val current = dao.getShopSettings() ?: ShopSettingsEntity(
+                name = company.shopName,
+                webhookUrl = company.webhookUrl.trim(),
+                activeStaffId = ""
+            )
+            dao.clearStaff()
+            if (staffToCreate.isNotEmpty()) {
+                dao.upsertAllStaff(staffToCreate)
+            }
+            if (tailorsToCreate.isNotEmpty()) {
+                dao.upsertAllTailors(tailorsToCreate)
+            }
+            dao.upsertShopSettings(
+                current.copy(
+                    id = 1,
+                    name = shopName.ifBlank { company.shopName },
+                    nameAr = shopNameAr,
+                    phone = phone,
+                    trn = trn,
+                    address = address,
+                    activeStaffId = activeStaffId
+                )
+            )
+        }
+        ensureSeeded(isDefaultKifaf = false)
+        saveCurrentRoomSnapshot(company.id)
+    }
+
+    suspend fun saveStaff(staff: StaffEntity) = withContext(Dispatchers.IO) {
         dao.upsertStaff(staff)
     }
 
-    suspend fun deleteStaff(id: String) {
+    suspend fun deleteStaff(id: String) = withContext(Dispatchers.IO) {
         dao.deleteStaffById(id)
     }
 
@@ -399,7 +781,7 @@ class AtelierRepository(
         sale: RetailSaleEntity,
         items: List<RetailCartItem>,
         webhookUrl: String
-    ): Result<Unit> {
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         val db = AppDatabase.getInstance(context)
         db.withTransaction {
             dao.upsertRetailSale(sale)
@@ -410,8 +792,8 @@ class AtelierRepository(
                 }
             }
         }
-        if (webhookUrl.isBlank()) return Result.failure(IllegalStateException("Webhook URL empty"))
-        return cloudSyncService.postPayload(webhookUrl, saleToCloudPayload(sale, items))
+        if (webhookUrl.isBlank()) return@withContext Result.failure(IllegalStateException("Webhook URL empty"))
+        cloudSyncService.postPayload(webhookUrl, saleToCloudPayload(sale, items))
     }
 
     suspend fun refundRetailSale(
@@ -419,7 +801,7 @@ class AtelierRepository(
         reason: String,
         refundedDateIso: String,
         webhookUrl: String
-    ): CloudMutationResult<RetailSaleEntity> {
+    ): CloudMutationResult<RetailSaleEntity> = withContext(Dispatchers.IO) {
         val updated = sale.copy(
             status = "Refunded",
             refundAmount = sale.grossTotal,
@@ -451,10 +833,10 @@ class AtelierRepository(
         } else {
             Result.failure(IllegalStateException("Webhook URL empty"))
         }
-        return CloudMutationResult(updated, cloudRes)
+        CloudMutationResult(updated, cloudRes)
     }
 
-    suspend fun deleteRetailSale(sale: RetailSaleEntity, webhookUrl: String) {
+    suspend fun deleteRetailSale(sale: RetailSaleEntity, webhookUrl: String) = withContext(Dispatchers.IO) {
         val key = sale.receiptNo.removePrefix("#").trim().uppercase()
         var pushed = false
         if (webhookUrl.isNotBlank()) {
@@ -487,7 +869,7 @@ class AtelierRepository(
         nextTailorPointer: Int,
         webhookUrl: String,
         nextOrderNumber: Int
-    ): Result<Unit> {
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         val db = AppDatabase.getInstance(context)
         db.withTransaction {
             dao.upsertOrder(order)
@@ -499,19 +881,19 @@ class AtelierRepository(
                 )
             )
         }
-        if (webhookUrl.isBlank()) return Result.failure(IllegalStateException("Webhook URL empty"))
-        return cloudSyncService.postPayload(webhookUrl, orderToCloudPayload(order, abayas))
+        if (webhookUrl.isBlank()) return@withContext Result.failure(IllegalStateException("Webhook URL empty"))
+        cloudSyncService.postPayload(webhookUrl, orderToCloudPayload(order, abayas))
     }
 
     suspend fun updateOrderStatus(
         order: OrderEntity,
         nextStatus: String,
         webhookUrl: String
-    ): Result<Unit> {
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         val updated = order.copy(status = nextStatus)
         dao.upsertOrder(updated)
-        if (webhookUrl.isBlank()) return Result.failure(IllegalStateException("Webhook URL empty"))
-        return cloudSyncService.postPayload(
+        if (webhookUrl.isBlank()) return@withContext Result.failure(IllegalStateException("Webhook URL empty"))
+        cloudSyncService.postPayload(
             webhookUrl,
             JSONObject().apply {
                 put("type", "STATUS_UPDATE")
@@ -528,7 +910,7 @@ class AtelierRepository(
         paymentMode: String,
         deliveredDateIso: String,
         webhookUrl: String
-    ): CloudMutationResult<OrderEntity> {
+    ): CloudMutationResult<OrderEntity> = withContext(Dispatchers.IO) {
         val updated = order.copy(
             status = OrderStatus.DELIVERED,
             advancePaid = order.grossTotal,
@@ -556,7 +938,7 @@ class AtelierRepository(
         } else {
             Result.failure(IllegalStateException("Webhook URL empty"))
         }
-        return CloudMutationResult(updated, cloudRes)
+        CloudMutationResult(updated, cloudRes)
     }
 
     suspend fun refundBespokeOrder(
@@ -565,7 +947,7 @@ class AtelierRepository(
         reason: String,
         refundedDateIso: String,
         webhookUrl: String
-    ): CloudMutationResult<OrderEntity> {
+    ): CloudMutationResult<OrderEntity> = withContext(Dispatchers.IO) {
         val updated = order.copy(
             status = OrderStatus.REFUNDED,
             advancePaid = 0.0,
@@ -590,10 +972,10 @@ class AtelierRepository(
         } else {
             Result.failure(IllegalStateException("Webhook URL empty"))
         }
-        return CloudMutationResult(updated, cloudRes)
+        CloudMutationResult(updated, cloudRes)
     }
 
-    suspend fun deleteBespokeOrder(order: OrderEntity, webhookUrl: String) {
+    suspend fun deleteBespokeOrder(order: OrderEntity, webhookUrl: String) = withContext(Dispatchers.IO) {
         val key = order.invoiceNo.removePrefix("#").trim().uppercase()
         var pushed = false
         if (webhookUrl.isNotBlank()) {
@@ -620,13 +1002,13 @@ class AtelierRepository(
     }
 
     // ==================== EXPENSES ====================
-    suspend fun addExpense(expense: ExpenseEntity, webhookUrl: String): Result<Unit> {
+    suspend fun addExpense(expense: ExpenseEntity, webhookUrl: String): Result<Unit> = withContext(Dispatchers.IO) {
         dao.upsertExpense(expense)
-        if (webhookUrl.isBlank()) return Result.failure(IllegalStateException("Webhook URL empty"))
-        return cloudSyncService.postPayload(webhookUrl, expenseToCloudPayload(expense))
+        if (webhookUrl.isBlank()) return@withContext Result.failure(IllegalStateException("Webhook URL empty"))
+        cloudSyncService.postPayload(webhookUrl, expenseToCloudPayload(expense))
     }
 
-    suspend fun deleteExpense(id: String, webhookUrl: String) {
+    suspend fun deleteExpense(id: String, webhookUrl: String) = withContext(Dispatchers.IO) {
         val key = id.trim().uppercase()
         var pushed = false
         if (webhookUrl.isNotBlank()) {
@@ -707,8 +1089,10 @@ class AtelierRepository(
     suspend fun syncCloudOrders(
         webhookUrl: String,
         pushLocalBackup: Boolean = false,
-        maxPushItems: Int = 15
-    ): Result<CloudSyncOutcome> = syncMutex.withLock {
+        maxPushItems: Int = 15,
+        companyId: String = "default"
+    ): Result<CloudSyncOutcome> = withContext(Dispatchers.IO) {
+        syncMutex.withLock {
         runCatching {
             val url = webhookUrl.trim()
             require(url.isNotEmpty()) { "Webhook URL is not configured" }
@@ -1238,9 +1622,9 @@ class AtelierRepository(
                 }
             }
 
-            // Merge call logs & app access logs into local stores
-            val mergedCalls = CustomerCallLogStore.mergeRemoteCalls(context, cloudCallLogs)
-            val mergedAccess = AppAccessLogStore.mergeRemoteLogs(context, cloudAccessLogs)
+            // Merge call logs & app access logs into company-scoped local stores
+            val mergedCalls = CustomerCallLogStore.mergeRemoteCalls(context, cloudCallLogs, companyId)
+            val mergedAccess = AppAccessLogStore.mergeRemoteLogs(context, cloudAccessLogs, companyId)
 
             // Push any local records or offline status updates missing from cloud sheet
             var pushedCount = 0
@@ -1423,6 +1807,7 @@ class AtelierRepository(
                 mergedCallLogs = mergedCalls,
                 mergedAppAccessLogs = mergedAccess
             )
+        }
         }
     }
 

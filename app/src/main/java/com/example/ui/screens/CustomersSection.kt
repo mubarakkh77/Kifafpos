@@ -598,7 +598,10 @@ fun CustomerDetailsDialog(
                                     onDismiss()
                                     onNewOrderForCustomer(customer)
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                                    contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                                ),
                                 modifier = Modifier.testTag("customer_new_order_btn")
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -858,7 +861,10 @@ fun CustomerDetailsDialog(
                                                             onDismiss()
                                                             onApplyPieceToOrder(customer, ab, true)
                                                         },
-                                                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                                                            contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                                                        ),
                                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                                         modifier = Modifier.weight(1f).height(32.dp)
                                                     ) {
@@ -909,7 +915,7 @@ fun CustomerDetailsDialog(
                                                         message = AtelierPrintManager.buildDueReminderWhatsAppMessage(shop, o)
                                                     )
                                                 },
-                                                border = BorderStroke(1.dp, GoldDark),
+                                                border = BorderStroke(1.dp, if (kc.isDark) BurnishedGold else GoldDark),
                                                 colors = ButtonDefaults.outlinedButtonColors(
                                                     containerColor = kc.amberSoft,
                                                     contentColor = kc.goldText

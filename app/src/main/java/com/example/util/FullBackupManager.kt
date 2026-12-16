@@ -100,12 +100,12 @@ object FullBackupManager {
                     put("logoDataUri", SketchAndImageUtils.fileToDataUri(shop.logoPath))
                 }
             )
-            put("weeklyReminders", WeeklyReminderStore.exportJsonObject(context))
-            put("workTickOptions", WorkTickStore.exportJsonArray(context))
-            put("callLogs", CustomerCallLogStore.exportJsonArray(context))
-            put("appAccessLogs", AppAccessLogStore.exportJsonArray(context))
             val companyKey = context.getSharedPreferences("kifaf_tenant_prefs", Context.MODE_PRIVATE)
                 .getString("bound_company_id", "").orEmpty().ifBlank { "default" }
+            put("weeklyReminders", WeeklyReminderStore.exportJsonObject(context, companyKey))
+            put("workTickOptions", WorkTickStore.exportJsonArray(context, companyKey))
+            put("callLogs", CustomerCallLogStore.exportJsonArray(context, companyKey))
+            put("appAccessLogs", AppAccessLogStore.exportJsonArray(context, companyKey))
             put("shiftHistory", ShiftRegisterStore.exportJsonArray(context, companyKey))
             put("orderAdvancePayModes", OrderAdvancePayModeStore.exportJsonObject(context, companyKey))
             put(
@@ -392,16 +392,23 @@ object FullBackupManager {
                     restoredStaff.add(StaffEntity(id, name, role, roleLabel, pin, avatar))
                 }
             }
-            if (restoredStaff.none { it.role == "admin" }) {
+            val companyKey = context.getSharedPreferences("kifaf_tenant_prefs", Context.MODE_PRIVATE)
+                .getString("bound_company_id", "").orEmpty().ifBlank { "default" }
+            val isDefaultKifaf = companyKey == com.example.cloud.DEFAULT_KIFAF_COMPANY_ID
+            if (restoredStaff.none { it.role == "admin" } && isDefaultKifaf) {
                 restoredStaff.add(
                     0,
                     StaffEntity("st1", "Mubarak", "admin", "Owner / Admin", "9988", "M")
                 )
             }
 
-            val firstAdminId = restoredStaff.first { it.role == "admin" }.id
+            val firstAdminId = restoredStaff.firstOrNull { it.role == "admin" }?.id
+                ?: restoredStaff.firstOrNull()?.id.orEmpty()
             val rawActiveStaffId = shopObj?.optString("activeStaffId").orEmpty()
             val validActiveStaffId = if (restoredStaff.any { it.id == rawActiveStaffId }) rawActiveStaffId else firstAdminId
+            val restoredWebhook = shopObj?.optString("webhookUrl")?.trim().orEmpty().let { raw ->
+                if (raw.isNotBlank()) raw else if (isDefaultKifaf) DEFAULT_WEBHOOK_URL else ""
+            }
 
             val restoredShop = ShopSettingsEntity(
                 id = 1,
@@ -411,7 +418,7 @@ object FullBackupManager {
                 phone = shopObj?.optString("phone")?.ifBlank { existingShop.phone } ?: existingShop.phone,
                 address = shopObj?.optString("address")?.ifBlank { existingShop.address } ?: existingShop.address,
                 logoPath = restoredLogoPath,
-                webhookUrl = shopObj?.optString("webhookUrl")?.ifBlank { DEFAULT_WEBHOOK_URL } ?: DEFAULT_WEBHOOK_URL,
+                webhookUrl = restoredWebhook,
                 tailorPointer = shopObj?.optInt("tailorPointer", 0) ?: 0,
                 activeStaffId = validActiveStaffId,
                 nextOrderNumber = (shopObj?.optInt("nextOrderNumber", existingShop.nextOrderNumber) ?: existingShop.nextOrderNumber).coerceAtLeast(1)
@@ -701,15 +708,13 @@ object FullBackupManager {
                 if (restoredDeleted.isNotEmpty()) dao.upsertAllDeletedBills(restoredDeleted)
             }
 
-            WeeklyReminderStore.importJsonObject(context, root.optJSONObject("weeklyReminders"))
-            WorkTickStore.importJsonArray(context, root.optJSONArray("workTickOptions"))
-            CustomerCallLogStore.importJsonArray(context, root.optJSONArray("callLogs"))
-            AppAccessLogStore.importJsonArray(context, root.optJSONArray("appAccessLogs"))
-            val companyKey = context.getSharedPreferences("kifaf_tenant_prefs", Context.MODE_PRIVATE)
-                .getString("bound_company_id", "").orEmpty().ifBlank { "default" }
+            WeeklyReminderStore.importJsonObject(context, root.optJSONObject("weeklyReminders"), companyKey)
+            WorkTickStore.importJsonArray(context, root.optJSONArray("workTickOptions"), companyKey)
+            CustomerCallLogStore.importJsonArray(context, root.optJSONArray("callLogs"), companyKey)
+            AppAccessLogStore.importJsonArray(context, root.optJSONArray("appAccessLogs"), companyKey)
             ShiftRegisterStore.importJsonArray(context, companyKey, root.optJSONArray("shiftHistory"))
             OrderAdvancePayModeStore.importJsonObject(context, companyKey, root.optJSONObject("orderAdvancePayModes"))
-            repo.ensureSeeded()
+            repo.ensureSeeded(isDefaultKifaf = isDefaultKifaf)
             summary
         }
     }

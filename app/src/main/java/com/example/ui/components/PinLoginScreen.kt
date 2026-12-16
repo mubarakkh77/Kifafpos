@@ -40,6 +40,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +74,8 @@ import com.example.ui.theme.NavySlate
 import com.example.ui.theme.PureWhite
 import com.example.util.AtelierPrintManager
 import com.example.util.OpeningBalanceSuggestion
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -151,7 +155,11 @@ fun PinLoginScreen(
                                 .border(1.5.dp, BurnishedGold, RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            val logoFile = shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                            val logoFile by produceState<File?>(initialValue = null, key1 = shop.logoPath) {
+                                value = withContext(Dispatchers.IO) {
+                                    shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                                }
+                            }
                             val fallbackPainter = painterResource(id = R.drawable.kifaf_brand_logo)
                             if (logoFile != null) {
                                 AsyncImage(
@@ -602,7 +610,7 @@ fun PinLoginScreen(
                         )
                     )
                     Text(
-                        text = "Keep unlocked during this session",
+                        text = "Keep unlocked on this device",
                         style = MaterialTheme.typography.bodySmall,
                         color = kc.textMuted
                     )

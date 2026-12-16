@@ -79,9 +79,10 @@ class WorkshopMonitorService : Service() {
             return true
         }
 
+        val appCtx = applicationContext
         val fallback = runCatching {
-            KotNotificationHelper.ensureChannel(applicationContext)
-            val minimal = NotificationCompat.Builder(applicationContext, KotNotificationHelper.CHANNEL_MONITOR_ID)
+            KotNotificationHelper.ensureChannel(appCtx)
+            val minimal = NotificationCompat.Builder(appCtx, KotNotificationHelper.CHANNEL_MONITOR_ID)
                 .setSmallIcon(R.drawable.ic_stat_kifaf)
                 .setContentTitle("KIFAF Alerts")
                 .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -116,12 +117,13 @@ class WorkshopMonitorService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
+        lastTimeoutAtMillis = System.currentTimeMillis()
         pollJob?.cancel()
         WorkshopAlarmScheduler.scheduleNextCheck(applicationContext, 15_000L)
         WorkshopSyncWorker.enqueueImmediate(applicationContext)
         runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
         isForegroundPromoted = false
-        stopSelf(startId)
+        stopSelf()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -148,15 +150,28 @@ class WorkshopMonitorService : Service() {
         const val ACTION_START = "com.example.sync.ACTION_START_MONITOR"
         const val ACTION_STOP = "com.example.sync.ACTION_STOP_MONITOR"
 
+        @Volatile
+        private var lastTimeoutAtMillis: Long = 0L
+
         fun startIfEnabled(context: Context, allowForegroundService: Boolean = false) {
             val appCtx = context.applicationContext
             runCatching { WorkshopSyncWorker.schedulePeriodic(appCtx) }
             if (!BackgroundAlertEngine.isMonitorEnabled(appCtx)) return
             runCatching { WorkshopAlarmScheduler.scheduleNextCheck(appCtx) }
 
-            // Avoid starting a foreground service on cold launch before notification permission
-            // and an active foreground session are confirmed (prevents Android 13-16 startup FGS crashes).
-            if (!allowForegroundService || !KotNotificationHelper.hasPostNotifPermission(appCtx)) {
+            // Avoid ForegroundServiceDidNotStartInTimeException or Android 15+ dataSync quota
+            // crashes on newer Android ROMs; WorkManager + AlarmManager continue syncing reliably.
+            if (!allowForegroundService ||
+                !KotNotificationHelper.hasPostNotifPermission(appCtx) ||
+                !androidx.core.app.NotificationManagerCompat.from(appCtx).areNotificationsEnabled()
+            ) {
+                return
+            }
+
+            if (Build.VERSION.SDK_INT >= 35 &&
+                lastTimeoutAtMillis > 0L &&
+                System.currentTimeMillis() - lastTimeoutAtMillis < 60_000L
+            ) {
                 return
             }
 
@@ -164,7 +179,7 @@ class WorkshopMonitorService : Service() {
                 val intent = Intent(appCtx, WorkshopMonitorService::class.java).apply {
                     action = ACTION_START
                 }
-                ContextCompat.startForegroundService(appCtx, intent)
+                appCtx.startService(intent)
             }
         }
 

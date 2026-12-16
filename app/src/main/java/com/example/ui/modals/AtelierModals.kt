@@ -510,7 +510,7 @@ fun DocPrintCenterDialog(
                                         message = AtelierPrintManager.buildOrderStatusWhatsAppMessage(shop, order)
                                     )
                                 },
-                                border = BorderStroke(1.2.dp, GoldDark),
+                                border = BorderStroke(1.2.dp, if (kc.isDark) BurnishedGold else GoldDark),
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     containerColor = kc.amberSoft,
                                     contentColor = kc.amberOnSoft
@@ -1122,7 +1122,10 @@ fun ProductEditorDialog(
                             newCategoryName = ""
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                        contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                    ),
                     modifier = Modifier.testTag("editor_confirm_add_category_btn")
                 ) {
                     Text("Add Category", fontWeight = FontWeight.Bold)

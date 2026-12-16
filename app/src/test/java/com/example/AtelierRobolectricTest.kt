@@ -31,15 +31,22 @@ import com.example.data.ProductEntity
 import com.example.data.RetailCartItem
 import com.example.data.RetailSaleEntity
 import com.example.data.ShopSettingsEntity
+import com.example.data.StaffEntity
 import com.example.data.UaeMeasurements
 import com.example.ui.ProductEditorState
+import com.example.ui.components.PinLoginScreen
 import com.example.ui.modals.ProductEditorDialog
+import com.example.ui.modals.ShiftBalanceDialog
 import com.example.ui.screens.CompanyActivationScreen
 import com.example.ui.screens.CompanyLockedScreen
+import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.PosRegisterScreen
 import com.example.ui.theme.KifafCoutureTheme
 import com.example.util.CustomerCallLogStore
 import com.example.util.HtmlReplicaExporter
+import com.example.util.OpeningBalanceSuggestion
+import com.example.util.PaymentChannelAnalytics
+import com.example.util.ShiftRegisterStore
 import com.example.util.WeeklyReminderStore
 import com.example.util.WorkTickStore
 import kotlinx.coroutines.flow.emptyFlow
@@ -70,6 +77,8 @@ class AtelierRobolectricTest {
         context.getSharedPreferences("kifaf_work_tick_prefs", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("kifaf_weekly_reminders", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("kifaf_customer_call_logs", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("kifaf_shift_register", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("kifaf_order_adv_pay_modes", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     // ==================== COMPOSE UI & CUJ TESTS ====================
@@ -561,5 +570,319 @@ class AtelierRobolectricTest {
         serviceController.destroy()
 
         controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun shiftRegisterStore_tracksOpeningLastClosingAndCompanyIsolation() {
+        val companyA = "company_a"
+        val companyB = "company_b"
+
+        ShiftRegisterStore.openOrResumeShift(
+            context = context,
+            companyId = companyA,
+            staffId = "s_owner",
+            staffName = "Mubarak",
+            roleLabel = "Owner",
+            openingBalance = 500.0,
+            nowMillis = 1_780_000_000_000L
+        )
+        val openShift = ShiftRegisterStore.getActiveOpenShift(context, companyA, "s_owner")
+        assertEquals(500.0, openShift!!.openingBalance, 0.001)
+        assertTrue(openShift.isOpen)
+
+        ShiftRegisterStore.closeShift(
+            context = context,
+            companyId = companyA,
+            staffId = "s_owner",
+            staffName = "Mubarak",
+            roleLabel = "Owner",
+            closingBalance = 1250.0,
+            expectedCash = 1250.0,
+            cashCollected = 850.0,
+            cardCollected = 400.0,
+            transferCollected = 0.0,
+            cashExpenses = 100.0,
+            notes = "Evening drawer count",
+            nowMillis = 1_780_030_000_000L
+        )
+        assertEquals(null, ShiftRegisterStore.getActiveOpenShift(context, companyA, "s_owner"))
+        val lastClosed = ShiftRegisterStore.getLastClosedShift(context, companyA, "s_owner")
+        assertEquals(1250.0, lastClosed!!.closingBalance!!, 0.001)
+
+        val suggestionNextLogin = ShiftRegisterStore.getSuggestedOpeningBalance(context, companyA, "s_owner")
+        assertEquals(1250.0, suggestionNextLogin.lastClosingBalance!!, 0.001)
+        assertEquals(1250.0, suggestionNextLogin.suggestedOpening, 0.001)
+
+        // Company B must stay completely isolated
+        assertTrue(ShiftRegisterStore.getAllShifts(context, companyB).isEmpty())
+    }
+
+    @Test
+    fun paymentChannelAnalytics_separatesCashAndCardAcrossPosBespokeAndExpenses() {
+        val now = 1_780_000_000_000L
+        val orders = listOf(
+            OrderEntity(
+                invoiceNo = "FF-2026-201",
+                customerName = "Amina",
+                mobile = "+971501112233",
+                staff = "Fatima",
+                deliveryDate = "2026-09-10",
+                netTotal = 700.0,
+                vat = 35.0,
+                grossTotal = 735.0,
+                advancePaid = 735.0,
+                finalSettlementPaid = 435.0,
+                balanceDue = 0.0,
+                status = OrderStatus.DELIVERED,
+                deliveredPaymentMethod = "Card (بطاقة)",
+                dateIso = "2026-09-01T10:00:00Z",
+                createdAtMillis = now + 1000L
+            ),
+            OrderEntity(
+                invoiceNo = "FF-2026-202",
+                customerName = "Refunded Client",
+                mobile = "+971500000000",
+                staff = "Fatima",
+                deliveryDate = "2026-09-10",
+                netTotal = 500.0,
+                vat = 25.0,
+                grossTotal = 525.0,
+                advancePaid = 200.0,
+                balanceDue = 0.0,
+                status = OrderStatus.REFUNDED,
+                dateIso = "2026-09-01T10:00:00Z",
+                createdAtMillis = now + 2000L
+            )
+        )
+        val sales = listOf(
+            RetailSaleEntity(
+                receiptNo = "POS-1",
+                dateIso = "2026-09-01T11:00:00Z",
+                staff = "Fatima",
+                paymentMode = "Cash",
+                itemsJson = "[]",
+                subtotal = 200.0,
+                vat = 10.0,
+                grossTotal = 210.0,
+                createdAtMillis = now + 3000L
+            ),
+            RetailSaleEntity(
+                receiptNo = "POS-2",
+                dateIso = "2026-09-01T12:00:00Z",
+                staff = "Fatima",
+                paymentMode = "Card",
+                itemsJson = "[]",
+                subtotal = 400.0,
+                vat = 20.0,
+                grossTotal = 420.0,
+                createdAtMillis = now + 4000L
+            ),
+            RetailSaleEntity(
+                receiptNo = "POS-3",
+                dateIso = "2026-09-01T13:00:00Z",
+                staff = "Fatima",
+                paymentMode = "Cash",
+                itemsJson = "[]",
+                subtotal = 100.0,
+                vat = 5.0,
+                grossTotal = 105.0,
+                status = "Refunded",
+                createdAtMillis = now + 5000L
+            )
+        )
+        val expenses = listOf(
+            ExpenseEntity(
+                id = "E1",
+                title = "Lace",
+                category = "Fabric",
+                amount = 50.0,
+                vatAmount = 0.0,
+                paymentMode = "Cash",
+                dateIso = "2026-09-01",
+                createdAtMillis = now + 6000L
+            ),
+            ExpenseEntity(
+                id = "E2",
+                title = "Electricity",
+                category = "Utilities",
+                amount = 120.0,
+                vatAmount = 0.0,
+                paymentMode = "Card",
+                dateIso = "2026-09-01",
+                createdAtMillis = now + 7000L
+            )
+        )
+
+        // Advance of FF-2026-201 was 300.0 in Cash; final settlement was 435.0 in Card
+        val metrics = PaymentChannelAnalytics.computeShiftMetrics(
+            openingBalance = 500.0,
+            sinceMillis = now,
+            orders = orders,
+            retailSales = sales,
+            expenses = expenses,
+            advanceModeLookup = { "Cash" }
+        )
+        val b = metrics.paymentBreakdown
+        assertEquals(210.0, b.posCash, 0.01)
+        assertEquals(420.0, b.posCard, 0.01)
+        assertEquals(300.0, b.bespokeCash, 0.01)
+        assertEquals(435.0, b.bespokeCard, 0.01)
+        assertEquals(510.0, b.totalCashCollected, 0.01)
+        assertEquals(855.0, b.totalCardCollected, 0.01)
+        assertEquals(50.0, b.expenseCash, 0.01)
+        assertEquals(960.0, metrics.expectedCashInDrawer, 0.01)
+    }
+
+    @Test
+    fun pinLoginScreen_darkTheme_displaysOpeningAndLastClosingBalances() {
+        val staff = listOf(StaffEntity("s1", "Mubarak", "Owner", "admin", "1234", "M"))
+        val suggestion = OpeningBalanceSuggestion(
+            suggestedOpening = 750.0,
+            lastClosingBalance = 750.0,
+            lastClosedByLabel = "Mubarak • 15 Dec, 10:00 PM",
+            activeOpenShift = null
+        )
+
+        composeTestRule.setContent {
+            KifafCoutureTheme(darkTheme = true) {
+                PinLoginScreen(
+                    shop = ShopSettingsEntity(),
+                    staffList = staff,
+                    selectedStaffId = "s1",
+                    pinBuffer = "",
+                    pinError = null,
+                    keepUnlocked = false,
+                    openingBalanceInput = "750",
+                    balanceSuggestion = suggestion,
+                    onOpeningBalanceChange = {},
+                    onSelectStaff = {},
+                    onDigit = {},
+                    onBackspace = {},
+                    onClear = {},
+                    onSubmit = {},
+                    onToggleKeepUnlocked = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("pin_balance_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("LAST CLOSING BALANCE").assertIsDisplayed()
+        composeTestRule.onNodeWithText("750.00 AED").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pin_opening_balance_input").assertIsDisplayed()
+    }
+
+    @Test
+    fun dashboardAndShiftDialog_darkTheme_displaySeparateCashCardAndShiftControls() {
+        val now = System.currentTimeMillis()
+        val staff = StaffEntity("s1", "Mubarak", "Owner", "admin", "1234", "M")
+        val openShift = ShiftRegisterStore.openOrResumeShift(
+            context = context,
+            companyId = "default",
+            staffId = "s1",
+            staffName = "Mubarak",
+            roleLabel = "Owner",
+            openingBalance = 400.0,
+            nowMillis = now - 60_000L
+        ).first()
+        val sales = listOf(
+            RetailSaleEntity(
+                receiptNo = "POS-10",
+                dateIso = "2026-12-16T09:00:00Z",
+                staff = "Mubarak",
+                paymentMode = "Cash",
+                itemsJson = "[]",
+                subtotal = 200.0,
+                vat = 10.0,
+                grossTotal = 210.0,
+                createdAtMillis = now
+            ),
+            RetailSaleEntity(
+                receiptNo = "POS-11",
+                dateIso = "2026-12-16T09:05:00Z",
+                staff = "Mubarak",
+                paymentMode = "Card",
+                itemsJson = "[]",
+                subtotal = 300.0,
+                vat = 15.0,
+                grossTotal = 315.0,
+                createdAtMillis = now
+            )
+        )
+        val liveMetrics = PaymentChannelAnalytics.computeShiftMetrics(
+            openingBalance = openShift.openingBalance,
+            sinceMillis = openShift.openedAtMillis,
+            orders = emptyList(),
+            retailSales = sales,
+            expenses = emptyList(),
+            advanceModeLookup = { "Cash" }
+        )
+
+        composeTestRule.setContent {
+            KifafCoutureTheme(darkTheme = true) {
+                DashboardScreen(
+                    shop = ShopSettingsEntity(),
+                    orders = emptyList(),
+                    retailSales = sales,
+                    expenses = emptyList(),
+                    products = emptyList(),
+                    staffList = listOf(staff),
+                    activeStaff = staff,
+                    shiftHistory = listOf(openShift),
+                    activeOpenShift = openShift,
+                    lastClosedShift = null,
+                    parseAbayas = { emptyList() },
+                    parseSaleItems = { emptyList() },
+                    computeLiveMetricsForShift = { liveMetrics },
+                    onAddModel = {},
+                    onEditModel = {},
+                    onBarcodeModel = {},
+                    onAddExpense = { _, _, _, _, _, _ -> },
+                    onDeleteExpense = {},
+                    onToast = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("dash_shift_drawer_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dash_kpi_cash").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dash_kpi_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dash_cash_card_breakdown").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun shiftBalanceDialog_darkTheme_rendersOpeningAndClosingInputs() {
+        val staff = StaffEntity("s1", "Fatima", "Sales", "front_desk", "1111", "F")
+        val metrics = PaymentChannelAnalytics.computeShiftMetrics(
+            openingBalance = 300.0,
+            sinceMillis = 0L,
+            orders = emptyList(),
+            retailSales = emptyList(),
+            expenses = emptyList(),
+            advanceModeLookup = { "Cash" }
+        )
+        var savedOpening: String? = null
+
+        composeTestRule.setContent {
+            KifafCoutureTheme(darkTheme = true) {
+                ShiftBalanceDialog(
+                    activeStaff = staff,
+                    openShift = null,
+                    lastClosedShift = null,
+                    liveMetrics = metrics,
+                    onUpdateOpeningBalance = { savedOpening = it },
+                    onConfirmCloseShift = { _, _, _ -> },
+                    onDismiss = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("dialog_opening_balance_input").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dialog_closing_balance_input").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dialog_save_opening_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("0", savedOpening)
     }
 }

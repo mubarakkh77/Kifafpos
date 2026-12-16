@@ -376,7 +376,10 @@ fun BarcodeScannerDialog(
                                 )
                                 Button(
                                     onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = GoldDark)
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                                        contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                                    )
                                 ) {
                                     Text("Allow Camera", fontWeight = FontWeight.Bold)
                                 }
@@ -450,7 +453,10 @@ fun BarcodeScannerDialog(
                                                 onDismiss()
                                                 onAddModelWithBarcode(fb.rawCode)
                                             },
-                                            colors = ButtonDefaults.buttonColors(containerColor = GoldDark),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                                                contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                                            ),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                             modifier = Modifier.height(34.dp)
                                         ) {
@@ -528,8 +534,8 @@ fun BarcodeScannerDialog(
                     Button(
                         onClick = { onProceedToBill(cartCount > 0) },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (cartCount > 0) EmeraldSuccess else MutedSlate,
-                            contentColor = PureWhite
+                            containerColor = if (cartCount > 0) EmeraldSuccess else kc.textMuted,
+                            contentColor = if (cartCount > 0 || !kc.isDark) PureWhite else NavyObsidian
                         ),
                         modifier = Modifier
                             .height(46.dp)

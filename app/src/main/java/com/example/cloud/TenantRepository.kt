@@ -47,7 +47,10 @@ class TenantRepository(
                 close(err)
                 return@addSnapshotListener
             }
-            val profile = snap?.toObject(
+            if (snap != null && !snap.exists() && snap.metadata.isFromCache) {
+                return@addSnapshotListener
+            }
+            val profile = snap?.takeIf { it.exists() }?.toObject(
                 UserProfile::class.java,
                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
             )
@@ -68,6 +71,9 @@ class TenantRepository(
             if (err != null) {
                 handleFirestoreError(err, OperationType.GET, "companies/$cleanId")
                 close(err)
+                return@addSnapshotListener
+            }
+            if (snap != null && !snap.exists() && snap.metadata.isFromCache) {
                 return@addSnapshotListener
             }
             val company = snap?.takeIf { it.exists() }?.toObject(
@@ -286,6 +292,7 @@ class TenantRepository(
     suspend fun bootstrapDefaultKifafCompany(shop: ShopSettingsEntity): Result<CompanyTenant> {
         val user = auth.currentUser ?: return Result.failure(IllegalStateException("Not signed in"))
         return try {
+            ensureUserProfile(user.uid, user.email.orEmpty(), user.displayName.orEmpty())
             val existing = companiesCol().document(DEFAULT_KIFAF_COMPANY_ID).get().await()
             if (existing.exists()) {
                 val curMembers = (existing.get("memberUids") as? List<*>)

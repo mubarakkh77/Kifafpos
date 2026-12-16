@@ -1,6 +1,7 @@
 package com.example.sync
 
 import android.content.Context
+import com.example.cloud.DEFAULT_KIFAF_COMPANY_ID
 import com.example.data.AppDatabase
 import com.example.data.AtelierRepository
 import com.example.data.CloudSyncService
@@ -35,6 +36,17 @@ object BackgroundAlertEngine {
     private val syncMutex = Mutex()
     private val prefsLock = Any()
 
+    private fun scopeSuffix(companyId: String): String {
+        val clean = companyId.trim().ifBlank { "default" }
+        return clean.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+    }
+
+    private fun scopedKey(base: String, companyId: String): String =
+        "${base}_${scopeSuffix(companyId)}"
+
+    private fun allowLegacyFallback(companyId: String): Boolean =
+        companyId.trim() == DEFAULT_KIFAF_COMPANY_ID
+
     fun isMonitorEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_MONITOR_ENABLED, true)
@@ -50,22 +62,34 @@ object BackgroundAlertEngine {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getLong(KEY_LAST_CHECK_MILLIS, 0L)
 
-    fun isKotNotified(context: Context, invoiceNo: String): Boolean {
+    fun isKotNotified(
+        context: Context,
+        invoiceNo: String,
+        companyId: String = "default"
+    ): Boolean {
         val norm = invoiceNo.trim().uppercase()
         if (norm.isEmpty()) return true
         synchronized(prefsLock) {
-            val set = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getStringSet(KEY_NOTIFIED_KOT, emptySet())
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val set = prefs.getStringSet(scopedKey(KEY_NOTIFIED_KOT, companyId), null)
+                ?: (if (allowLegacyFallback(companyId)) prefs.getStringSet(KEY_NOTIFIED_KOT, emptySet()) else emptySet())
                 ?: emptySet()
             return norm in set
         }
     }
 
-    fun markKotNotified(context: Context, invoiceNos: Collection<String>): List<String> {
+    fun markKotNotified(
+        context: Context,
+        invoiceNos: Collection<String>,
+        companyId: String = "default"
+    ): List<String> {
         if (invoiceNos.isEmpty()) return emptyList()
         synchronized(prefsLock) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val current = (prefs.getStringSet(KEY_NOTIFIED_KOT, emptySet()) ?: emptySet()).toMutableList()
+            val k = scopedKey(KEY_NOTIFIED_KOT, companyId)
+            val current = (prefs.getStringSet(k, null)
+                ?: (if (allowLegacyFallback(companyId)) prefs.getStringSet(KEY_NOTIFIED_KOT, emptySet()) else emptySet())
+                ?: emptySet()).toMutableList()
             val added = mutableListOf<String>()
             invoiceNos.forEach { raw ->
                 val norm = raw.trim().uppercase()
@@ -76,28 +100,40 @@ object BackgroundAlertEngine {
             }
             if (added.isNotEmpty()) {
                 val trimmed = if (current.size > 300) current.takeLast(300) else current
-                prefs.edit().putStringSet(KEY_NOTIFIED_KOT, trimmed.toSet()).apply()
+                prefs.edit().putStringSet(k, trimmed.toSet()).apply()
             }
             return added
         }
     }
 
-    fun isIntercomSeen(context: Context, id: String): Boolean {
+    fun isIntercomSeen(
+        context: Context,
+        id: String,
+        companyId: String = "default"
+    ): Boolean {
         val clean = id.trim()
         if (clean.isEmpty()) return true
         synchronized(prefsLock) {
-            val set = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getStringSet(KEY_SEEN_INTERCOM, emptySet())
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val set = prefs.getStringSet(scopedKey(KEY_SEEN_INTERCOM, companyId), null)
+                ?: (if (allowLegacyFallback(companyId)) prefs.getStringSet(KEY_SEEN_INTERCOM, emptySet()) else emptySet())
                 ?: emptySet()
             return clean in set
         }
     }
 
-    fun markIntercomSeen(context: Context, ids: Collection<String>): List<String> {
+    fun markIntercomSeen(
+        context: Context,
+        ids: Collection<String>,
+        companyId: String = "default"
+    ): List<String> {
         if (ids.isEmpty()) return emptyList()
         synchronized(prefsLock) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val current = (prefs.getStringSet(KEY_SEEN_INTERCOM, emptySet()) ?: emptySet()).toMutableList()
+            val k = scopedKey(KEY_SEEN_INTERCOM, companyId)
+            val current = (prefs.getStringSet(k, null)
+                ?: (if (allowLegacyFallback(companyId)) prefs.getStringSet(KEY_SEEN_INTERCOM, emptySet()) else emptySet())
+                ?: emptySet()).toMutableList()
             val added = mutableListOf<String>()
             ids.forEach { raw ->
                 val clean = raw.trim()
@@ -108,23 +144,29 @@ object BackgroundAlertEngine {
             }
             if (added.isNotEmpty()) {
                 val trimmed = if (current.size > 250) current.takeLast(250) else current
-                prefs.edit().putStringSet(KEY_SEEN_INTERCOM, trimmed.toSet()).apply()
+                prefs.edit().putStringSet(k, trimmed.toSet()).apply()
             }
             return added
         }
     }
 
-    fun markDueNotifiedToday(context: Context, invoiceNo: String, daysRemaining: Int): Boolean {
+    fun markDueNotifiedToday(
+        context: Context,
+        invoiceNo: String,
+        daysRemaining: Int,
+        companyId: String = "default"
+    ): Boolean {
         val dayStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         val key = "${invoiceNo.trim().uppercase()}_${daysRemaining}_$dayStamp"
         synchronized(prefsLock) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val current = (prefs.getStringSet(KEY_NOTIFIED_DUE, emptySet()) ?: emptySet())
+            val k = scopedKey(KEY_NOTIFIED_DUE, companyId)
+            val current = (prefs.getStringSet(k, emptySet()) ?: emptySet())
                 .filter { it.endsWith("_$dayStamp") }
                 .toMutableSet()
             val isNew = current.add(key)
             if (isNew) {
-                prefs.edit().putStringSet(KEY_NOTIFIED_DUE, current).apply()
+                prefs.edit().putStringSet(k, current).apply()
             }
             return isNew
         }
@@ -144,12 +186,21 @@ object BackgroundAlertEngine {
         playInProcessAudio: Boolean = true
     ): BackgroundCheckOutcome = syncMutex.withLock {
         val appContext = context.applicationContext
+        val boundCompanyId = appContext.getSharedPreferences("kifaf_tenant_prefs", Context.MODE_PRIVATE)
+            .getString("bound_company_id", "").orEmpty().trim()
+        if (boundCompanyId.isEmpty()) {
+            return@withLock BackgroundCheckOutcome()
+        }
+
         KotNotificationHelper.ensureChannel(appContext)
 
         val db = AppDatabase.getInstance(appContext)
         val dao = db.atelierDao()
         val repo = AtelierRepository(appContext, dao, CloudSyncService())
-        repo.ensureSeeded()
+        val isDefaultKifaf = boundCompanyId == DEFAULT_KIFAF_COMPANY_ID
+        if (isDefaultKifaf) {
+            repo.ensureSeeded(isDefaultKifaf = true)
+        }
 
         val shop = dao.getShopSettings()
         val staffList = dao.getStaffOnce()
@@ -158,7 +209,14 @@ object BackgroundAlertEngine {
         val myName = activeStaff?.name.orEmpty()
 
         val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val alreadySeeded = prefs.getBoolean(KEY_SEEDED_BG, false)
+        val seededKey = scopedKey(KEY_SEEDED_BG, boundCompanyId)
+        val alreadySeeded = if (prefs.contains(seededKey)) {
+            prefs.getBoolean(seededKey, false)
+        } else if (isDefaultKifaf) {
+            prefs.getBoolean(KEY_SEEDED_BG, false)
+        } else {
+            false
+        }
         val now = System.currentTimeMillis()
 
         var kotAlerts = 0
@@ -167,16 +225,20 @@ object BackgroundAlertEngine {
 
         val webhookUrl = shop?.webhookUrl.orEmpty().trim()
         if (webhookUrl.isNotBlank()) {
-            val res = repo.syncCloudOrders(webhookUrl, pushLocalBackup = includeBackupPush)
+            val res = repo.syncCloudOrders(
+                webhookUrl = webhookUrl,
+                pushLocalBackup = includeBackupPush,
+                companyId = boundCompanyId
+            )
             res.onSuccess { outcome ->
                 syncedTotal = outcome.totalOrders
 
                 val candidateKots = outcome.newActiveOrders.filter { order ->
-                    !isKotNotified(appContext, order.invoiceNo) &&
+                    !isKotNotified(appContext, order.invoiceNo, boundCompanyId) &&
                         (alreadySeeded || now - order.createdAtMillis <= 12L * 3600_000L)
                 }
                 if (candidateKots.isNotEmpty()) {
-                    markKotNotified(appContext, candidateKots.map { it.invoiceNo })
+                    markKotNotified(appContext, candidateKots.map { it.invoiceNo }, boundCompanyId)
                     val latest = candidateKots.first()
                     val pieces = repo.parseAbayas(latest.abayasJson).size.coerceAtLeast(1)
                     KotNotificationHelper.showNewOrderNotification(appContext, latest, pieces)
@@ -185,14 +247,14 @@ object BackgroundAlertEngine {
                 }
 
                 if (outcome.intercomCalls.isNotEmpty()) {
-                    val existingStored = IntercomManager.loadCalls(appContext)
+                    val existingStored = IntercomManager.loadCalls(appContext, boundCompanyId)
                     val merged = (existingStored + outcome.intercomCalls)
                         .distinctBy { it.id }
                         .sortedByDescending { it.createdAtMillis }
                         .take(40)
-                    IntercomManager.saveCalls(appContext, merged)
+                    IntercomManager.saveCalls(appContext, merged, boundCompanyId)
 
-                    val freshIds = markIntercomSeen(appContext, outcome.intercomCalls.map { it.id }).toSet()
+                    val freshIds = markIntercomSeen(appContext, outcome.intercomCalls.map { it.id }, boundCompanyId).toSet()
                     val freshCalls = outcome.intercomCalls.filter { call ->
                         call.id in freshIds &&
                             (alreadySeeded || now - call.createdAtMillis <= 600_000L) &&
@@ -220,14 +282,14 @@ object BackgroundAlertEngine {
         val urgentDue = DueDateUtils.computeOrderProgressStats(allOrders).urgentTwoDayOrders
         var dueAlerts = 0
         urgentDue.forEach { info ->
-            if (markDueNotifiedToday(appContext, info.order.invoiceNo, info.daysRemaining)) {
+            if (markDueNotifiedToday(appContext, info.order.invoiceNo, info.daysRemaining, boundCompanyId)) {
                 KotNotificationHelper.showDueDateNotification(appContext, info)
                 dueAlerts++
             }
         }
 
         prefs.edit()
-            .putBoolean(KEY_SEEDED_BG, true)
+            .putBoolean(seededKey, true)
             .putLong(KEY_LAST_CHECK_MILLIS, now)
             .apply()
 

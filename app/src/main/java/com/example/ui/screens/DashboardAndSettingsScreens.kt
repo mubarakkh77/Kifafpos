@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -49,12 +50,14 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCode2
@@ -77,6 +80,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -144,6 +148,10 @@ import com.example.ui.theme.PureWhite
 import com.example.util.AtelierPrintManager
 import com.example.util.BackupSummary
 import com.example.util.DueDateUtils
+import com.example.util.PaymentBreakdownSummary
+import com.example.util.PaymentChannelAnalytics
+import com.example.util.ShiftLiveMetrics
+import com.example.util.StaffShiftRecord
 import com.example.util.WeeklyPendingOrderInfo
 import com.example.util.WeeklyReminderRecord
 import java.io.File
@@ -175,11 +183,20 @@ fun DashboardScreen(
     retailSales: List<RetailSaleEntity>,
     expenses: List<ExpenseEntity>,
     products: List<ProductEntity>,
+    staffList: List<StaffEntity> = emptyList(),
+    activeStaff: StaffEntity? = null,
+    shiftHistory: List<StaffShiftRecord> = emptyList(),
+    activeOpenShift: StaffShiftRecord? = null,
+    lastClosedShift: StaffShiftRecord? = null,
     weeklyReminders: Map<String, WeeklyReminderRecord> = emptyMap(),
     callLogs: List<CustomerCallRecord> = emptyList(),
     appAccessLogs: List<AppAccessRecord> = emptyList(),
     parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
     parseSaleItems: (RetailSaleEntity) -> List<RetailCartItem>,
+    getOrderAdvancePayMode: (String) -> String = { "Cash" },
+    computeLiveMetricsForShift: ((StaffShiftRecord?) -> ShiftLiveMetrics)? = null,
+    onOpenShiftClosingDialog: () -> Unit = {},
+    onUpdateOpeningBalance: (String) -> Unit = {},
     onAddModel: () -> Unit,
     onEditModel: (ProductEntity) -> Unit,
     onBarcodeModel: (String) -> Unit,
@@ -247,10 +264,30 @@ fun DashboardScreen(
         expenses.filter { it.createdAtMillis >= periodStartMillis }
     }
 
+    val paymentBreakdown = remember(filteredOrders, filteredRetail, filteredExpenses, getOrderAdvancePayMode) {
+        PaymentChannelAnalytics.computePaymentBreakdown(
+            orders = filteredOrders,
+            retailSales = filteredRetail,
+            expenses = filteredExpenses,
+            advanceModeLookup = getOrderAdvancePayMode
+        )
+    }
+    val liveShiftMetrics = remember(activeOpenShift, orders, retailSales, expenses, shiftHistory) {
+        computeLiveMetricsForShift?.invoke(activeOpenShift)
+            ?: PaymentChannelAnalytics.computeShiftMetrics(
+                openingBalance = activeOpenShift?.openingBalance ?: 0.0,
+                sinceMillis = activeOpenShift?.openedAtMillis ?: 0L,
+                orders = orders,
+                retailSales = retailSales,
+                expenses = expenses,
+                advanceModeLookup = getOrderAdvancePayMode
+            )
+    }
+
     val bespokeRevenue = filteredOrders.sumOf { it.grossTotal }
     val retailRevenue = filteredRetail.sumOf { it.grossTotal }
     val totalRevenue = bespokeRevenue + retailRevenue
-    val collectedAdvance = filteredOrders.sumOf { it.advancePaid } + retailRevenue
+    val collectedAdvance = paymentBreakdown.totalCollected
     val pendingBalance = filteredOrders.sumOf { it.balanceDue }
     val totalVat = filteredOrders.sumOf { it.vat } + filteredRetail.sumOf { it.vat }
     val periodExpensesTotal = filteredExpenses.sumOf { it.amount }
@@ -519,7 +556,19 @@ fun DashboardScreen(
                 }
             }
 
-            // KPI Grid (2 rows of 2 cards)
+            // Active Staff Account Shift & Cash Drawer Card
+            item {
+                AccountShiftDashboardCard(
+                    activeStaff = activeStaff,
+                    openShift = activeOpenShift,
+                    lastClosedShift = lastClosedShift,
+                    shiftHistory = shiftHistory,
+                    liveMetrics = liveShiftMetrics,
+                    onOpenShiftClosingDialog = onOpenShiftClosingDialog
+                )
+            }
+
+            // KPI Grid (Separate Cash vs. Card)
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -540,32 +589,32 @@ fun DashboardScreen(
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         KpiCard(
-                            label = "Collected Cash/Card",
-                            value = AtelierPrintManager.formatMoney(collectedAdvance),
-                            sub = "5% VAT: ${AtelierPrintManager.formatMoney(totalVat)}",
+                            label = "Cash Collected (${selectedPeriod.label})",
+                            value = AtelierPrintManager.formatMoney(paymentBreakdown.totalCashCollected),
+                            sub = "POS ${String.format(Locale.US, "%.0f", paymentBreakdown.posCash)} • Besp ${String.format(Locale.US, "%.0f", paymentBreakdown.bespokeCash)}",
                             valueColor = kc.emerald,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).testTag("dash_kpi_cash")
                         )
                         KpiCard(
-                            label = "Pending Balance",
-                            value = AtelierPrintManager.formatMoney(pendingBalance),
-                            sub = "Tailor Wages: ${AtelierPrintManager.formatMoney(tailorWages)}",
-                            valueColor = kc.crimson,
-                            modifier = Modifier.weight(1f)
+                            label = "Card Collected (${selectedPeriod.label})",
+                            value = AtelierPrintManager.formatMoney(paymentBreakdown.totalCardCollected),
+                            sub = "POS ${String.format(Locale.US, "%.0f", paymentBreakdown.posCard)} • Besp ${String.format(Locale.US, "%.0f", paymentBreakdown.bespokeCard)}",
+                            valueColor = kc.blue,
+                            modifier = Modifier.weight(1f).testTag("dash_kpi_card")
                         )
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         KpiCard(
-                            label = "${selectedPeriod.label} Expenses",
-                            value = AtelierPrintManager.formatMoney(periodExpensesTotal),
-                            sub = "${filteredExpenses.size} items • Input VAT ${AtelierPrintManager.formatMoney(periodInputVat)}",
+                            label = "Pending Balance",
+                            value = AtelierPrintManager.formatMoney(pendingBalance),
+                            sub = "5% Output VAT: ${AtelierPrintManager.formatMoney(totalVat)}",
                             valueColor = kc.crimson,
                             modifier = Modifier.weight(1f)
                         )
                         KpiCard(
                             label = "Net Profit (Excl. VAT)",
                             value = AtelierPrintManager.formatMoney(periodNetProfit),
-                            sub = "Sales Net − Expenses Net",
+                            sub = "Exp ${AtelierPrintManager.formatMoney(periodExpensesTotal)} • Wages ${AtelierPrintManager.formatMoney(tailorWages)}",
                             valueColor = if (periodNetProfit >= 0) kc.emerald else kc.crimson,
                             modifier = Modifier.weight(1f)
                         )
@@ -573,10 +622,13 @@ fun DashboardScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { showAddExpenseDialog = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                                contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                            ),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).height(48.dp)
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -587,12 +639,20 @@ fun DashboardScreen(
                             border = BorderStroke(1.dp, kc.blue),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).height(48.dp)
                         ) {
                             Text("Monthly Report (PDF / Print)", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = kc.blue, maxLines = 1, softWrap = false)
                         }
                     }
                 }
+            }
+
+            // Detailed Cash vs Card Payment Breakdown Card
+            item {
+                CashVsCardBreakdownCard(
+                    periodLabel = selectedPeriod.label,
+                    breakdown = paymentBreakdown
+                )
             }
 
             // Order Progress (Total / Completed / Pending) + 2-Day Due Alert + 7+ Days Overdue Callout
@@ -1350,6 +1410,297 @@ fun DashboardScreen(
 }
 
 @Composable
+private fun AccountShiftDashboardCard(
+    activeStaff: StaffEntity?,
+    openShift: StaffShiftRecord?,
+    lastClosedShift: StaffShiftRecord?,
+    shiftHistory: List<StaffShiftRecord>,
+    liveMetrics: ShiftLiveMetrics,
+    onOpenShiftClosingDialog: () -> Unit
+) {
+    val kc = LocalKifafColors.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = kc.cardBg,
+        border = BorderStroke(1.5.dp, BurnishedGold),
+        modifier = Modifier.testTag("dash_shift_drawer_card")
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = BurnishedGold)
+                    Column {
+                        Text(
+                            text = "Account Shift & Cash Drawer",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 14.sp,
+                            color = kc.textPrimary
+                        )
+                        Text(
+                            text = "${activeStaff?.name ?: "Staff"} (${activeStaff?.roleLabel ?: "Atelier"})",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = kc.goldText
+                        )
+                    }
+                }
+                Button(
+                    onClick = onOpenShiftClosingDialog,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                        contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize().testTag("dash_open_shift_dialog_btn")
+                ) {
+                    Text("Close Shift / Edit", fontSize = 11.5.sp, fontWeight = FontWeight.Black)
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    color = kc.amberSoft,
+                    border = BorderStroke(1.dp, BurnishedGold)
+                ) {
+                    Column(modifier = Modifier.padding(9.dp)) {
+                        Text("OPENING BALANCE", fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = kc.amberOnSoft)
+                        Text(
+                            AtelierPrintManager.formatMoney(openShift?.openingBalance ?: 0.0),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Black,
+                            color = kc.textPrimary
+                        )
+                        Text(openShift?.openedAtDisplay ?: "Active shift", fontSize = 9.5.sp, color = kc.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    color = kc.subtleBg,
+                    border = BorderStroke(1.dp, kc.slateBorder)
+                ) {
+                    Column(modifier = Modifier.padding(9.dp)) {
+                        Text("LAST CLOSING BALANCE", fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = kc.textMuted)
+                        Text(
+                            lastClosedShift?.closingBalance?.let { AtelierPrintManager.formatMoney(it) } ?: "AED 0.00",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Black,
+                            color = kc.textPrimary
+                        )
+                        Text(
+                            lastClosedShift?.let { "${it.staffName} • ${it.closedAtDisplay ?: ""}" } ?: "No previous close",
+                            fontSize = 9.5.sp,
+                            color = kc.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    color = kc.emeraldSoft,
+                    border = BorderStroke(1.dp, kc.emerald.copy(alpha = 0.45f))
+                ) {
+                    Column(modifier = Modifier.padding(9.dp)) {
+                        Text("EXPECTED CASH IN DRAWER", fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = kc.emerald)
+                        Text(
+                            AtelierPrintManager.formatMoney(liveMetrics.expectedCashInDrawer),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Black,
+                            color = kc.textPrimary
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    color = kc.blueSoft,
+                    border = BorderStroke(1.dp, kc.blue.copy(alpha = 0.45f))
+                ) {
+                    Column(modifier = Modifier.padding(9.dp)) {
+                        Text("SHIFT CARD COLLECTED", fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = kc.blue)
+                        Text(
+                            AtelierPrintManager.formatMoney(liveMetrics.paymentBreakdown.totalCardCollected),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Black,
+                            color = kc.textPrimary
+                        )
+                    }
+                }
+            }
+
+            val recentShifts = shiftHistory.take(4)
+            if (recentShifts.isNotEmpty()) {
+                HorizontalDivider(color = kc.sandBorder)
+                Text("RECENT STAFF SHIFTS", fontSize = 10.sp, fontWeight = FontWeight.Black, color = kc.textMuted)
+                recentShifts.forEach { rec ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "${rec.staffName} (${rec.roleLabel})",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = kc.textPrimary
+                            )
+                            Text(
+                                if (rec.isOpen) "Opened ${rec.openedAtDisplay}" else "Closed ${rec.closedAtDisplay ?: rec.openedAtDisplay}",
+                                fontSize = 10.sp,
+                                color = kc.textMuted
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                "Open ${AtelierPrintManager.formatMoney(rec.openingBalance)}",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = kc.goldText
+                            )
+                            Text(
+                                rec.closingBalance?.let { "Close ${AtelierPrintManager.formatMoney(it)}" } ?: "SHIFT OPEN",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Black,
+                                color = if (rec.isOpen) kc.emerald else kc.textPrimary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CashVsCardBreakdownCard(
+    periodLabel: String,
+    breakdown: PaymentBreakdownSummary
+) {
+    val kc = LocalKifafColors.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = kc.cardBg,
+        border = BorderStroke(1.dp, kc.sandBorder),
+        modifier = Modifier.testTag("dash_cash_card_breakdown")
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Cash vs. Card Separate Breakdown ($periodLabel)",
+                fontWeight = FontWeight.Black,
+                fontSize = 14.sp,
+                color = kc.textPrimary
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Cash Column
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = kc.emeraldSoft,
+                    border = BorderStroke(1.dp, kc.emerald.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Default.Payments, contentDescription = null, tint = kc.emerald, modifier = Modifier.size(16.dp))
+                            Text("CASH", fontSize = 11.5.sp, fontWeight = FontWeight.Black, color = kc.emerald)
+                        }
+                        BreakdownLine("POS Cash", breakdown.posCash, kc.textPrimary, kc.textMuted)
+                        BreakdownLine("Bespoke Cash", breakdown.bespokeCash, kc.textPrimary, kc.textMuted)
+                        BreakdownLine("Expenses Cash", -breakdown.expenseCash, kc.crimson, kc.textMuted)
+                        HorizontalDivider(color = kc.emerald.copy(alpha = 0.35f))
+                        BreakdownLine("Net Cash", breakdown.netCash, kc.emerald, kc.textPrimary, bold = true)
+                    }
+                }
+
+                // Card Column
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = kc.blueSoft,
+                    border = BorderStroke(1.dp, kc.blue.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Default.CreditCard, contentDescription = null, tint = kc.blue, modifier = Modifier.size(16.dp))
+                            Text("CARD", fontSize = 11.5.sp, fontWeight = FontWeight.Black, color = kc.blue)
+                        }
+                        BreakdownLine("POS Card", breakdown.posCard, kc.textPrimary, kc.textMuted)
+                        BreakdownLine("Bespoke Card", breakdown.bespokeCard, kc.textPrimary, kc.textMuted)
+                        BreakdownLine("Expenses Card", -breakdown.expenseCard, kc.crimson, kc.textMuted)
+                        HorizontalDivider(color = kc.blue.copy(alpha = 0.35f))
+                        BreakdownLine("Net Card", breakdown.netCard, kc.blue, kc.textPrimary, bold = true)
+                    }
+                }
+            }
+
+            if (breakdown.totalTransferCollected > 0.0 || breakdown.expenseTransfer > 0.0) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = kc.subtleBg,
+                    border = BorderStroke(1.dp, kc.sandBorder)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Bank Transfer (Collected ${AtelierPrintManager.formatMoney(breakdown.totalTransferCollected)} • Exp -${AtelierPrintManager.formatMoney(breakdown.expenseTransfer)})",
+                            fontSize = 11.sp,
+                            color = kc.textMuted,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            AtelierPrintManager.formatMoney(breakdown.netTransfer),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Black,
+                            color = kc.goldText
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BreakdownLine(
+    label: String,
+    amount: Double,
+    valueColor: Color,
+    labelColor: Color,
+    bold: Boolean = false
+) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, fontSize = 10.5.sp, color = labelColor, fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium)
+        Text(
+            text = AtelierPrintManager.formatMoney(amount),
+            fontSize = if (bold) 11.5.sp else 10.5.sp,
+            fontWeight = if (bold) FontWeight.Black else FontWeight.Bold,
+            color = valueColor
+        )
+    }
+}
+
+@Composable
 private fun KpiCard(
     label: String,
     value: String,
@@ -1440,7 +1791,7 @@ private fun SalesTrendChartCard(
                     } else {
                         if (bespokeH > 0f) {
                             drawRoundRect(
-                                color = Color(0xFFC5A059),
+                                color = BurnishedGold,
                                 topLeft = Offset(left, chartH - bespokeH),
                                 size = Size(barW, bespokeH),
                                 cornerRadius = CornerRadius(5f, 5f)
@@ -1448,7 +1799,7 @@ private fun SalesTrendChartCard(
                         }
                         if (retailH > 0f) {
                             drawRoundRect(
-                                color = Color(0xFF1D4ED8),
+                                color = kc.blue,
                                 topLeft = Offset(left, chartH - bespokeH - retailH),
                                 size = Size(barW, retailH),
                                 cornerRadius = CornerRadius(5f, 5f)
@@ -1838,9 +2189,9 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = onTestNotification,
                         border = BorderStroke(1.dp, BurnishedGold),
-                        modifier = Modifier.weight(1f).height(44.dp).testTag("settings_test_lock_notif_btn")
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("settings_test_lock_notif_btn")
                     ) {
-                        Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp), tint = GoldDark)
+                        Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp), tint = kc.goldText)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Test Lock Alert", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = kc.goldText)
                     }
@@ -1961,7 +2312,10 @@ fun SettingsScreen(
                                     }
                                 },
                                 enabled = !cloudSyncStatus.isSyncing,
-                                colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                                    contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                                ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 modifier = Modifier.testTag("settings_backup_sync_btn")
                             ) {
@@ -1978,7 +2332,7 @@ fun SettingsScreen(
                                 onClick = { showScriptGuideDialog = true },
                                 border = BorderStroke(1.dp, kc.slateBorder),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.weight(1f).height(40.dp).testTag("settings_apps_script_guide_btn")
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("settings_apps_script_guide_btn")
                             ) {
                                 Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(15.dp), tint = kc.textPrimary)
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -1987,11 +2341,11 @@ fun SettingsScreen(
                             if (webhook.trim() != DEFAULT_WEBHOOK_URL) {
                                 OutlinedButton(
                                     onClick = { webhook = DEFAULT_WEBHOOK_URL },
-                                    border = BorderStroke(1.dp, GoldDark.copy(alpha = 0.6f)),
+                                    border = BorderStroke(1.dp, BurnishedGold),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    modifier = Modifier.height(40.dp).testTag("settings_reset_webhook_btn")
+                                    modifier = Modifier.height(48.dp).testTag("settings_reset_webhook_btn")
                                 ) {
-                                    Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(15.dp), tint = GoldDark)
+                                    Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(15.dp), tint = kc.goldText)
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("Reset Default URL", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = kc.goldText, maxLines = 1)
                                 }
@@ -2098,7 +2452,10 @@ fun SettingsScreen(
                             newStaffName = ""
                             newStaffPin = ""
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                            contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                        )
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -2172,7 +2529,10 @@ fun SettingsScreen(
                                 newCategoryName = ""
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                            contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                        ),
                         modifier = Modifier.testTag("settings_add_category_btn")
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -2298,7 +2658,10 @@ fun SettingsScreen(
                     Button(
                         onClick = { htmlExportLauncher.launch("kifaf_couture_atelier.html") },
                         enabled = !isExportingHtml,
-                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                            contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                        ),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f).height(46.dp).testTag("export_html_website_btn")
                     ) {
@@ -2570,7 +2933,10 @@ fun SettingsScreen(
                         Toast.makeText(context, "Code.gs copied! Paste into Google Apps Script.", Toast.LENGTH_LONG).show()
                         showScriptGuideDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                        contentColor = if (kc.isDark) NavyObsidian else PureWhite
+                    ),
                     modifier = Modifier.testTag("copy_apps_script_btn")
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
