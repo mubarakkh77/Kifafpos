@@ -1,0 +1,302 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Super admin record granting full multi-company management access.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the super admin."
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified email address of the super admin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin record was created."
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Signed-in user profile and currently bound company tenant ID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID."
+        },
+        "email": {
+          "type": "string",
+          "description": "User email from Google Sign-In."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the signed-in user."
+        },
+        "activeCompanyId": {
+          "type": "string",
+          "description": "Active company tenant ID the user is signed into."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was updated."
+        }
+      },
+      "required": ["userId", "email", "displayName", "activeCompanyId", "createdAt", "updatedAt"]
+    },
+    "CompanyActivation": {
+      "title": "CompanyActivation",
+      "description": "Non-PII activation record keyed by Company License Code for onboarding devices.",
+      "type": "object",
+      "properties": {
+        "companyId": {
+          "type": "string",
+          "description": "Target company document ID in /companies."
+        },
+        "companyCode": {
+          "type": "string",
+          "description": "Uppercase license code matching document ID."
+        },
+        "shopName": {
+          "type": "string",
+          "description": "Public display name of the tailoring shop."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "trial", "suspended"],
+          "description": "Subscription activation state."
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["trial", "monthly", "yearly", "lifetime"],
+          "description": "Subscription billing plan."
+        },
+        "expiresAtMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds expiration timestamp (0 means no expiry)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when activation code was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when activation code was updated."
+        }
+      },
+      "required": ["companyId", "companyCode", "shopName", "status", "plan", "expiresAtMillis", "createdAt", "updatedAt"]
+    },
+    "CompanyTenant": {
+      "title": "CompanyTenant",
+      "description": "Full multi-tenant company configuration, subscription state, and member UID list.",
+      "type": "object",
+      "properties": {
+        "companyCode": {
+          "type": "string",
+          "description": "License activation code for this company."
+        },
+        "shopName": {
+          "type": "string",
+          "description": "Primary English shop name."
+        },
+        "shopNameAr": {
+          "type": "string",
+          "description": "Arabic shop name."
+        },
+        "trn": {
+          "type": "string",
+          "description": "Tax Registration Number."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Shop contact phone."
+        },
+        "address": {
+          "type": "string",
+          "description": "Shop address."
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "UID of the creator or assigned shop owner."
+        },
+        "ownerEmail": {
+          "type": "string",
+          "description": "Email of the company contact/owner."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Authenticated user UIDs belonging to this company (max 50)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "trial", "suspended"],
+          "description": "Subscription status enforced in real time."
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["trial", "monthly", "yearly", "lifetime"],
+          "description": "Subscription plan tier."
+        },
+        "expiresAtMillis": {
+          "type": "integer",
+          "description": "Epoch millis subscription expiration (0 for lifetime)."
+        },
+        "webhookUrl": {
+          "type": "string",
+          "description": "Optional per-company Google Apps Script /exec URL."
+        },
+        "nextOrderNumber": {
+          "type": "integer",
+          "description": "Starting or next invoice counter."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Super admin notes about this client shop."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when company was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when company was last updated."
+        }
+      },
+      "required": ["companyCode", "shopName", "shopNameAr", "trn", "phone", "address", "ownerUid", "ownerEmail", "memberUids", "status", "plan", "expiresAtMillis", "webhookUrl", "nextOrderNumber", "notes", "createdAt", "updatedAt"]
+    },
+    "TenantOrderDoc": {
+      "title": "TenantOrderDoc",
+      "description": "Bespoke order summary synced per company in Firestore.",
+      "type": "object",
+      "properties": {
+        "companyId": {
+          "type": "string",
+          "description": "Parent company tenant ID."
+        },
+        "invoiceNo": {
+          "type": "string",
+          "description": "Unique invoice number."
+        },
+        "customerName": {
+          "type": "string",
+          "description": "Customer full name."
+        },
+        "mobile": {
+          "type": "string",
+          "description": "Customer mobile number."
+        },
+        "staff": {
+          "type": "string",
+          "description": "Staff member who booked the order."
+        },
+        "deliveryDate": {
+          "type": "string",
+          "description": "Scheduled delivery date."
+        },
+        "netTotal": {
+          "type": "number",
+          "description": "Net order total excluding VAT."
+        },
+        "vat": {
+          "type": "number",
+          "description": "5% VAT amount."
+        },
+        "grossTotal": {
+          "type": "number",
+          "description": "Gross order total including VAT."
+        },
+        "advancePaid": {
+          "type": "number",
+          "description": "Advance payment collected."
+        },
+        "balanceDue": {
+          "type": "number",
+          "description": "Remaining balance due."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["In Cutting", "In Stitching", "Ready Pickup", "Delivered", "Refunded"],
+          "description": "Production & delivery workflow status."
+        },
+        "pieces": {
+          "type": "integer",
+          "description": "Number of abayas in this order."
+        },
+        "modelsSummary": {
+          "type": "string",
+          "description": "Comma-separated model codes."
+        },
+        "dateIso": {
+          "type": "string",
+          "description": "ISO date string for display."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Denormalized member UIDs authorized to read/write this company's orders."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "UID of authenticated user performing the write."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order was updated."
+        }
+      },
+      "required": ["companyId", "invoiceNo", "customerName", "mobile", "staff", "deliveryDate", "netTotal", "vat", "grossTotal", "advancePaid", "balanceDue", "status", "pieces", "modelsSummary", "dateIso", "memberUids", "updatedByUid", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Extra super admin user accounts."
+    },
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Authenticated user profile with activeCompanyId binding."
+    },
+    "/companyActivations/{companyCode}": {
+      "schema": {
+        "$ref": "#/entities/CompanyActivation"
+      },
+      "description": "Non-PII lookup table mapping license code to companyId and subscription status."
+    },
+    "/companies/{companyId}": {
+      "schema": {
+        "$ref": "#/entities/CompanyTenant"
+      },
+      "description": "Company tenant profile, subscription controls, and member UID list."
+    },
+    "/companies/{companyId}/orders/{orderId}": {
+      "schema": {
+        "$ref": "#/entities/TenantOrderDoc"
+      },
+      "description": "Isolated order records scoped to a single company."
+    }
+  }
+}

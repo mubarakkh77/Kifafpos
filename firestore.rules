@@ -1,0 +1,365 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default-deny all reads and writes unless explicitly matched below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL PRIMITIVES ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             (
+               (request.auth.token.email is string && request.auth.token.email.lower() == 'mubachuballa@gmail.com') ||
+               exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+             );
+    }
+
+    // ==================== VALIDATION BLUEPRINTS ====================
+    function isValidAdmin(data, uid) {
+      return data.uid is string &&
+             data.uid == uid &&
+             data.email is string &&
+             data.email.size() >= 3 &&
+             data.email.size() <= 120 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.email is string &&
+             data.email.size() <= 120 &&
+             data.displayName is string &&
+             data.displayName.size() <= 100 &&
+             data.activeCompanyId is string &&
+             data.activeCompanyId.size() <= 128 &&
+             (data.activeCompanyId == '' || isValidId(data.activeCompanyId)) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidCompanyActivation(data, code) {
+      return data.companyId is string &&
+             isValidId(data.companyId) &&
+             data.companyCode is string &&
+             data.companyCode == code &&
+             data.companyCode.size() >= 2 &&
+             data.companyCode.size() <= 32 &&
+             data.shopName is string &&
+             data.shopName.size() >= 1 &&
+             data.shopName.size() <= 80 &&
+             data.status in ['active', 'trial', 'suspended'] &&
+             data.plan in ['trial', 'monthly', 'yearly', 'lifetime'] &&
+             data.expiresAtMillis is int &&
+             data.expiresAtMillis >= 0 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidCompany(data) {
+      return data.companyCode is string &&
+             data.companyCode.size() >= 2 &&
+             data.companyCode.size() <= 32 &&
+             isValidId(data.companyCode) &&
+             data.shopName is string &&
+             data.shopName.size() >= 1 &&
+             data.shopName.size() <= 80 &&
+             data.shopNameAr is string &&
+             data.shopNameAr.size() <= 80 &&
+             data.trn is string &&
+             data.trn.size() <= 32 &&
+             data.phone is string &&
+             data.phone.size() <= 32 &&
+             data.address is string &&
+             data.address.size() <= 160 &&
+             data.ownerUid is string &&
+             data.ownerUid.size() >= 1 &&
+             data.ownerUid.size() <= 128 &&
+             data.ownerEmail is string &&
+             data.ownerEmail.size() <= 120 &&
+             data.memberUids is list &&
+             data.memberUids.size() >= 1 &&
+             data.memberUids.size() <= 50 &&
+             data.memberUids[0] is string &&
+             data.status in ['active', 'trial', 'suspended'] &&
+             data.plan in ['trial', 'monthly', 'yearly', 'lifetime'] &&
+             data.expiresAtMillis is int &&
+             data.expiresAtMillis >= 0 &&
+             data.webhookUrl is string &&
+             data.webhookUrl.size() <= 500 &&
+             data.nextOrderNumber is int &&
+             data.nextOrderNumber >= 1 &&
+             data.notes is string &&
+             data.notes.size() <= 500 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidTenantOrder(data, companyId) {
+      return data.companyId is string &&
+             data.companyId == companyId &&
+             data.invoiceNo is string &&
+             data.invoiceNo.size() >= 1 &&
+             data.invoiceNo.size() <= 40 &&
+             data.customerName is string &&
+             data.customerName.size() >= 1 &&
+             data.customerName.size() <= 100 &&
+             data.mobile is string &&
+             data.mobile.size() <= 32 &&
+             data.staff is string &&
+             data.staff.size() <= 60 &&
+             data.deliveryDate is string &&
+             data.deliveryDate.size() <= 32 &&
+             data.netTotal is number &&
+             data.netTotal >= 0 &&
+             data.vat is number &&
+             data.vat >= 0 &&
+             data.grossTotal is number &&
+             data.grossTotal >= 0 &&
+             data.advancePaid is number &&
+             data.advancePaid >= 0 &&
+             data.balanceDue is number &&
+             data.balanceDue >= 0 &&
+             data.status in ['In Cutting', 'In Stitching', 'Ready Pickup', 'Delivered', 'Refunded'] &&
+             data.pieces is int &&
+             data.pieces >= 0 &&
+             data.pieces <= 500 &&
+             data.modelsSummary is string &&
+             data.modelsSummary.size() <= 200 &&
+             data.dateIso is string &&
+             data.dateIso.size() <= 40 &&
+             data.memberUids is list &&
+             data.memberUids.size() >= 1 &&
+             data.memberUids.size() <= 50 &&
+             data.memberUids[0] is string &&
+             data.updatedByUid is string &&
+             data.updatedByUid == request.auth.uid &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    // ==================== SUPER ADMINS ====================
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create, update: if isSuperAdmin() &&
+                               isValidId(uid) &&
+                               isValidAdmin(incoming(), uid) &&
+                               incoming().keys().hasAll(['uid', 'email', 'createdAt']) &&
+                               incoming().keys().hasOnly(['uid', 'email', 'createdAt']);
+      allow delete: if isSuperAdmin() && isValidId(uid);
+    }
+
+    // ==================== USER PROFILES ====================
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isSuperAdmin());
+      allow list: if isSuperAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       (request.auth.uid == userId || isSuperAdmin()) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().keys().hasAll(['userId', 'email', 'displayName', 'activeCompanyId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'displayName', 'activeCompanyId', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       (request.auth.uid == userId || isSuperAdmin()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'activeCompanyId', 'updatedAt']);
+
+      allow delete: if isSuperAdmin() && isValidId(userId);
+    }
+
+    // ==================== COMPANY ACTIVATION CODES (NON-PII LOOKUP) ====================
+    match /companyActivations/{companyCode} {
+      // Only exact-document lookup by authenticated user; listing all codes is Super Admin only
+      allow get: if isSignedIn() && isValidId(companyCode);
+      allow list: if isSuperAdmin();
+
+      allow create: if isSuperAdmin() &&
+                       isValidId(companyCode) &&
+                       isValidCompanyActivation(incoming(), companyCode) &&
+                       incoming().keys().hasAll(['companyId', 'companyCode', 'shopName', 'status', 'plan', 'expiresAtMillis', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['companyId', 'companyCode', 'shopName', 'status', 'plan', 'expiresAtMillis', 'createdAt', 'updatedAt']);
+
+      allow update: if isSuperAdmin() &&
+                       isValidId(companyCode) &&
+                       isValidCompanyActivation(incoming(), companyCode) &&
+                       incoming().companyCode == existing().companyCode &&
+                       incoming().companyId == existing().companyId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'status', 'plan', 'expiresAtMillis', 'updatedAt']);
+
+      allow delete: if isSuperAdmin() && isValidId(companyCode);
+    }
+
+    // ==================== COMPANY TENANTS ====================
+    match /companies/{companyId} {
+      allow get: if isSignedIn() &&
+                    isValidId(companyId) &&
+                    (isSuperAdmin() || existing().ownerUid == request.auth.uid || request.auth.uid in existing().memberUids);
+
+      allow list: if isSignedIn() &&
+                     (isSuperAdmin() || resource.data.ownerUid == request.auth.uid || request.auth.uid in resource.data.memberUids);
+
+      allow create: if isSuperAdmin() &&
+                       isValidId(companyId) &&
+                       isValidCompany(incoming()) &&
+                       incoming().keys().hasAll([
+                         'companyCode', 'shopName', 'shopNameAr', 'trn', 'phone', 'address',
+                         'ownerUid', 'ownerEmail', 'memberUids', 'status', 'plan', 'expiresAtMillis',
+                         'webhookUrl', 'nextOrderNumber', 'notes', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'companyCode', 'shopName', 'shopNameAr', 'trn', 'phone', 'address',
+                         'ownerUid', 'ownerEmail', 'memberUids', 'status', 'plan', 'expiresAtMillis',
+                         'webhookUrl', 'nextOrderNumber', 'notes', 'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isSignedIn() &&
+                       isValidId(companyId) &&
+                       isValidCompany(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Super Admin manages subscription, branding, and members
+                         (
+                           isSuperAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'companyCode', 'shopName', 'shopNameAr', 'trn', 'phone', 'address',
+                             'ownerUid', 'ownerEmail', 'memberUids', 'status', 'plan', 'expiresAtMillis',
+                             'webhookUrl', 'nextOrderNumber', 'notes', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 2: Authorized company member updates shop profile & invoice settings while active/trial
+                         (
+                           (request.auth.uid == existing().ownerUid || request.auth.uid in existing().memberUids) &&
+                           existing().status in ['active', 'trial'] &&
+                           incoming().ownerUid == existing().ownerUid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'shopName', 'shopNameAr', 'trn', 'phone', 'address',
+                             'webhookUrl', 'nextOrderNumber', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 3: Authenticated user activates/joins active company via valid CompanyActivation
+                         (
+                           existing().status in ['active', 'trial'] &&
+                           (existing().expiresAtMillis == 0 || existing().expiresAtMillis > request.time.toMillis()) &&
+                           existing().memberUids.size() < 50 &&
+                           !(request.auth.uid in existing().memberUids) &&
+                           request.auth.uid in incoming().memberUids &&
+                           incoming().memberUids.hasAll(existing().memberUids) &&
+                           incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                           exists(/databases/$(database)/documents/companyActivations/$(existing().companyCode)) &&
+                           get(/databases/$(database)/documents/companyActivations/$(existing().companyCode)).data.companyId == companyId &&
+                           get(/databases/$(database)/documents/companyActivations/$(existing().companyCode)).data.status in ['active', 'trial']
+                         )
+                       );
+
+      allow delete: if isSuperAdmin() && isValidId(companyId);
+
+      // ==================== COMPANY ORDERS SUBCOLLECTION ====================
+      match /orders/{orderId} {
+        allow get: if isSignedIn() &&
+                      isValidId(companyId) &&
+                      isValidId(orderId) &&
+                      (isSuperAdmin() || request.auth.uid in existing().memberUids);
+
+        allow list: if isSignedIn() &&
+                       isValidId(companyId) &&
+                       (isSuperAdmin() || request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() &&
+                         isValidId(companyId) &&
+                         isValidId(orderId) &&
+                         isValidTenantOrder(incoming(), companyId) &&
+                         incoming().keys().hasAll([
+                           'companyId', 'invoiceNo', 'customerName', 'mobile', 'staff', 'deliveryDate',
+                           'netTotal', 'vat', 'grossTotal', 'advancePaid', 'balanceDue', 'status',
+                           'pieces', 'modelsSummary', 'dateIso', 'memberUids', 'updatedByUid',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'companyId', 'invoiceNo', 'customerName', 'mobile', 'staff', 'deliveryDate',
+                           'netTotal', 'vat', 'grossTotal', 'advancePaid', 'balanceDue', 'status',
+                           'pieces', 'modelsSummary', 'dateIso', 'memberUids', 'updatedByUid',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         (
+                           isSuperAdmin() ||
+                           (
+                             request.auth.uid in incoming().memberUids &&
+                             exists(/databases/$(database)/documents/companies/$(companyId)) &&
+                             request.auth.uid in get(/databases/$(database)/documents/companies/$(companyId)).data.memberUids &&
+                             get(/databases/$(database)/documents/companies/$(companyId)).data.status in ['active', 'trial']
+                           )
+                         );
+
+        allow update: if isSignedIn() &&
+                         isValidId(companyId) &&
+                         isValidId(orderId) &&
+                         isValidTenantOrder(incoming(), companyId) &&
+                         incoming().companyId == existing().companyId &&
+                         incoming().invoiceNo == existing().invoiceNo &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           isSuperAdmin() ||
+                           (
+                             request.auth.uid in existing().memberUids &&
+                             existing().status != 'Refunded' &&
+                             exists(/databases/$(database)/documents/companies/$(companyId)) &&
+                             get(/databases/$(database)/documents/companies/$(companyId)).data.status in ['active', 'trial'] &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'customerName', 'mobile', 'staff', 'deliveryDate', 'netTotal', 'vat',
+                               'grossTotal', 'advancePaid', 'balanceDue', 'status', 'pieces',
+                               'modelsSummary', 'dateIso', 'memberUids', 'updatedByUid', 'updatedAt'
+                             ])
+                           )
+                         );
+
+        allow delete: if isSignedIn() &&
+                         isValidId(companyId) &&
+                         isValidId(orderId) &&
+                         (
+                           isSuperAdmin() ||
+                           (
+                             request.auth.uid in existing().memberUids &&
+                             exists(/databases/$(database)/documents/companies/$(companyId)) &&
+                             get(/databases/$(database)/documents/companies/$(companyId)).data.status in ['active', 'trial']
+                           )
+                         );
+      }
+    }
+  }
+}
