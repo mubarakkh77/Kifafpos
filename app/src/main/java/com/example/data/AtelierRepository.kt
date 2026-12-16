@@ -87,13 +87,18 @@ class AtelierRepository(
             dao.upsertAllCategories(
                 listOf(
                     CategoryEntity("cat_abayas", "Abayas", 0xFF0F172AL),
-                    CategoryEntity("cat_readymade", "Sada / Ready-Made", 0xFF0F766EL),
+                    CategoryEntity("cat_readymade", "Ready-Made", 0xFF0F766EL),
                     CategoryEntity("cat_clothing", "Clothing", 0xFFB45309L),
                     CategoryEntity("cat_accessories", "Accessories", 0xFFBE123CL)
                 )
             )
-        } else if (existingCats.none { it.id == "cat_readymade" }) {
-            dao.upsertCategory(CategoryEntity("cat_readymade", "Sada / Ready-Made", 0xFF0F766EL))
+        } else {
+            val readyCat = existingCats.firstOrNull { it.id == "cat_readymade" }
+            if (readyCat == null) {
+                dao.upsertCategory(CategoryEntity("cat_readymade", "Ready-Made", 0xFF0F766EL))
+            } else if (readyCat.name == "Sada / Ready-Made") {
+                dao.upsertCategory(readyCat.copy(name = "Ready-Made"))
+            }
         }
 
         val existingProducts = dao.getProductsOnce()
@@ -102,9 +107,9 @@ class AtelierRepository(
             val (p2Img, p2Sk) = SketchAndImageUtils.generateSampleAbayaAssets(context, "pearl", "KFF-102")
             val (p3Img, p3Sk) = SketchAndImageUtils.generateSampleAbayaAssets(context, "linen", "KFF-103")
             val (p4Img, p4Sk) = SketchAndImageUtils.generateSampleAbayaAssets(context, "velvet", "KFF-104")
-            val (rm1Img, _) = SketchAndImageUtils.generateSampleAbayaAssets(context, "bisht", "RM-101")
-            val (rm2Img, _) = SketchAndImageUtils.generateSampleAbayaAssets(context, "linen", "RM-102")
-            val (rm3Img, _) = SketchAndImageUtils.generateSampleAbayaAssets(context, "pearl", "RM-103")
+            val rm1Img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "dress", "RM-101")
+            val rm2Img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "coord", "RM-102")
+            val rm3Img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "scarf", "RM-103")
 
             dao.upsertAllProducts(
                 listOf(
@@ -112,11 +117,33 @@ class AtelierRepository(
                     ProductEntity("p2", "KFF-102", "890100102", "Pearl Cuff Classic", "Korean Zoom Crepe", "cat_abayas", 680.0, 290.0, 5.0, 10, true, p2Img, p2Sk),
                     ProductEntity("p3", "KFF-103", "890100103", "Dubai Linen Open", "Premium Emirati Linen", "cat_abayas", 590.0, 245.0, 5.0, 8, true, p3Img, p3Sk),
                     ProductEntity("p4", "KFF-104", "890100104", "Velvet Trim Formal", "Silk Velvet & Crepe", "cat_abayas", 820.0, 390.0, 5.0, 6, true, p4Img, p4Sk),
-                    ProductEntity("rm1", "RM-101", "890200101", "Classic Plain Sada Abaya", "Korean Crepe (Black)", "cat_readymade", 280.0, 120.0, 5.0, 15, true, rm1Img, ""),
-                    ProductEntity("rm2", "RM-102", "890200102", "Everyday Closed Ready Abaya", "Matte Nida", "cat_readymade", 320.0, 140.0, 5.0, 12, true, rm2Img, ""),
-                    ProductEntity("rm3", "RM-103", "890200103", "Sada Umrah / Daily Set", "Soft Breathable Crepe", "cat_readymade", 240.0, 100.0, 5.0, 20, true, rm3Img, "")
+                    ProductEntity("rm1", "RM-101", "890200101", "Ready-Made Maxi Dress", "Breathable Soft Crepe", "cat_readymade", 280.0, 120.0, 5.0, 15, true, rm1Img, ""),
+                    ProductEntity("rm2", "RM-102", "890200102", "Ready-Made Linen Co-ord Set", "Emirati Linen Blend", "cat_clothing", 320.0, 140.0, 5.0, 12, true, rm2Img, ""),
+                    ProductEntity("rm3", "RM-103", "890200103", "Silk Chiffon Sheila & Pin Set", "Premium Silk Chiffon", "cat_accessories", 120.0, 45.0, 5.0, 20, true, rm3Img, "")
                 )
             )
+        } else {
+            val legacyReadyDefaults = mapOf(
+                "rm1" to "Classic Plain Sada Abaya",
+                "rm2" to "Everyday Closed Ready Abaya",
+                "rm3" to "Sada Umrah / Daily Set"
+            )
+            val updates = mutableListOf<ProductEntity>()
+            existingProducts.firstOrNull { it.id == "rm1" && it.name == legacyReadyDefaults["rm1"] }?.let { old ->
+                val img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "dress", "RM-101")
+                updates += old.copy(name = "Ready-Made Maxi Dress", fabric = "Breathable Soft Crepe", categoryId = "cat_readymade", imagePath = img, sketchPath = "")
+            }
+            existingProducts.firstOrNull { it.id == "rm2" && it.name == legacyReadyDefaults["rm2"] }?.let { old ->
+                val img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "coord", "RM-102")
+                updates += old.copy(name = "Ready-Made Linen Co-ord Set", fabric = "Emirati Linen Blend", categoryId = "cat_clothing", imagePath = img, sketchPath = "")
+            }
+            existingProducts.firstOrNull { it.id == "rm3" && it.name == legacyReadyDefaults["rm3"] }?.let { old ->
+                val img = SketchAndImageUtils.generateSampleReadyMadeAsset(context, "scarf", "RM-103")
+                updates += old.copy(name = "Silk Chiffon Sheila & Pin Set", fabric = "Premium Silk Chiffon", categoryId = "cat_accessories", sellPrice = 120.0, buyCost = 45.0, imagePath = img, sketchPath = "")
+            }
+            if (updates.isNotEmpty()) {
+                dao.upsertAllProducts(updates)
+            }
         }
     }
 

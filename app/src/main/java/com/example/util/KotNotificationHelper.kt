@@ -42,7 +42,7 @@ object KotNotificationHelper {
         }.getOrNull()?.also { cachedLogoBitmap = it }
     }
 
-    private fun hasPostNotifPermission(context: Context): Boolean {
+    fun hasPostNotifPermission(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
         return ContextCompat.checkSelfPermission(
             context,
@@ -52,64 +52,79 @@ object KotNotificationHelper {
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val mgr = runCatching {
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        }.getOrNull() ?: return
 
-        if (mgr.getNotificationChannel(CHANNEL_KOT_ID) == null) {
-            val audioAttrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-            val channel = NotificationChannel(
-                CHANNEL_KOT_ID,
-                CHANNEL_KOT_NAME,
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Lock-screen & sound alerts when bespoke orders or due reminders arrive"
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0L, 350L, 150L, 350L)
-                enableLights(true)
-                setShowBadge(true)
-                setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), audioAttrs)
+        runCatching {
+            if (mgr.getNotificationChannel(CHANNEL_KOT_ID) == null) {
+                val audioAttrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                val notifUri = runCatching { RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) }.getOrNull()
+                val channel = NotificationChannel(
+                    CHANNEL_KOT_ID,
+                    CHANNEL_KOT_NAME,
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Lock-screen & sound alerts when bespoke orders or due reminders arrive"
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0L, 350L, 150L, 350L)
+                    enableLights(true)
+                    setShowBadge(true)
+                    if (notifUri != null) {
+                        setSound(notifUri, audioAttrs)
+                    }
+                }
+                mgr.createNotificationChannel(channel)
             }
-            mgr.createNotificationChannel(channel)
         }
 
-        if (mgr.getNotificationChannel(CHANNEL_INTERCOM_ID) == null) {
-            val ringAttrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-            val ringUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            val channel = NotificationChannel(
-                CHANNEL_INTERCOM_ID,
-                CHANNEL_INTERCOM_NAME,
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Instant lock-screen calls between Salesman and Cutting Master"
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0L, 450L, 180L, 450L, 180L, 450L)
-                enableLights(true)
-                setShowBadge(true)
-                setSound(ringUri, ringAttrs)
+        runCatching {
+            if (mgr.getNotificationChannel(CHANNEL_INTERCOM_ID) == null) {
+                val ringAttrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                val ringUri = runCatching {
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                }.getOrNull()
+                val channel = NotificationChannel(
+                    CHANNEL_INTERCOM_ID,
+                    CHANNEL_INTERCOM_NAME,
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Instant lock-screen calls between Salesman and Cutting Master"
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0L, 450L, 180L, 450L, 180L, 450L)
+                    enableLights(true)
+                    setShowBadge(true)
+                    if (ringUri != null) {
+                        setSound(ringUri, ringAttrs)
+                    }
+                }
+                mgr.createNotificationChannel(channel)
             }
-            mgr.createNotificationChannel(channel)
         }
 
-        if (mgr.getNotificationChannel(CHANNEL_MONITOR_ID) == null) {
-            val channel = NotificationChannel(
-                CHANNEL_MONITOR_ID,
-                CHANNEL_MONITOR_NAME,
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Keeps KIFAF lock-screen & closed-app KOT/Intercom alerts active"
-                lockscreenVisibility = Notification.VISIBILITY_SECRET
-                setShowBadge(false)
-                setSound(null, null)
+        runCatching {
+            if (mgr.getNotificationChannel(CHANNEL_MONITOR_ID) == null) {
+                val channel = NotificationChannel(
+                    CHANNEL_MONITOR_ID,
+                    CHANNEL_MONITOR_NAME,
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Keeps KIFAF lock-screen & closed-app KOT/Intercom alerts active"
+                    lockscreenVisibility = Notification.VISIBILITY_SECRET
+                    setShowBadge(false)
+                    setSound(null, null)
+                }
+                mgr.createNotificationChannel(channel)
             }
-            mgr.createNotificationChannel(channel)
         }
     }
 
@@ -146,7 +161,7 @@ object KotNotificationHelper {
             .setSilent(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openPending)
-            .addAction(0, "Pause Alerts", stopPending)
+            .addAction(R.drawable.ic_stat_kifaf, "Pause Alerts", stopPending)
             .build()
     }
 

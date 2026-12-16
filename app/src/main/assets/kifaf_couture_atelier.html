@@ -679,12 +679,27 @@
     { id: 'p2', modelNumber: 'KFF-102', barcode: '890100102', name: 'Pearl Cuff Classic', fabric: 'Korean Zoom Crepe', categoryId: 'cat_abayas', sellPrice: 680, costPrice: 290, stock: 10, variant: 'pearl' },
     { id: 'p3', modelNumber: 'KFF-103', barcode: '890100103', name: 'Dubai Linen Open', fabric: 'Premium Emirati Linen', categoryId: 'cat_abayas', sellPrice: 590, costPrice: 245, stock: 8, variant: 'linen' },
     { id: 'p4', modelNumber: 'KFF-104', barcode: '890100104', name: 'Velvet Trim Formal', fabric: 'Silk Velvet & Crepe', categoryId: 'cat_abayas', sellPrice: 820, costPrice: 390, stock: 6, variant: 'velvet' },
-    { id: 'rm1', modelNumber: 'RM-101', barcode: '890200101', name: 'Classic Plain Sada Abaya', fabric: 'Korean Crepe (Black)', categoryId: 'cat_readymade', sellPrice: 280, costPrice: 120, stock: 15, variant: 'bisht' },
-    { id: 'rm2', modelNumber: 'RM-102', barcode: '890200102', name: 'Everyday Closed Ready Abaya', fabric: 'Matte Nida', categoryId: 'cat_readymade', sellPrice: 320, costPrice: 140, stock: 12, variant: 'linen' },
-    { id: 'rm3', modelNumber: 'RM-103', barcode: '890200103', name: 'Sada Umrah / Daily Set', fabric: 'Soft Breathable Crepe', categoryId: 'cat_readymade', sellPrice: 240, costPrice: 100, stock: 20, variant: 'pearl' }
+    { id: 'rm1', modelNumber: 'RM-101', barcode: '890200101', name: 'Ready-Made Maxi Dress', fabric: 'Breathable Soft Crepe', categoryId: 'cat_readymade', sellPrice: 280, costPrice: 120, stock: 15, variant: 'dress' },
+    { id: 'rm2', modelNumber: 'RM-102', barcode: '890200102', name: 'Ready-Made Linen Co-ord Set', fabric: 'Emirati Linen Blend', categoryId: 'cat_clothing', sellPrice: 320, costPrice: 140, stock: 12, variant: 'coord' },
+    { id: 'rm3', modelNumber: 'RM-103', barcode: '890200103', name: 'Silk Chiffon Sheila & Pin Set', fabric: 'Premium Silk Chiffon', categoryId: 'cat_accessories', sellPrice: 120, costPrice: 45, stock: 20, variant: 'scarf' }
   ];
 
   function makeSampleSvg(variant, isSketch) {
+    if (!isSketch && (variant === 'dress' || variant === 'coord' || variant === 'scarf')) {
+      const palette = {
+        dress: { bg: '#F0FDFA', fill: '#0F766E', accent: '#C5A059' },
+        coord: { bg: '#FFFBEB', fill: '#B45309', accent: '#F59E0B' },
+        scarf: { bg: '#FFF1F2', fill: '#BE123C', accent: '#D4AF37' }
+      }[variant];
+      const hanger = `<path d="M120,24 Q132,16 130,32 L120,42 L74,64 L166,64 L120,42" fill="none" stroke="${palette.accent}" stroke-width="4" stroke-linecap="round"/>`;
+      const shape = variant === 'coord'
+        ? `<path d="M76,64 L164,64 L188,118 L164,126 L152,92 L156,148 L84,148 L88,92 L76,126 L52,118 Z" fill="${palette.fill}"/><path d="M86,152 L117,152 L112,218 L78,218 Z" fill="#78350F"/><path d="M123,152 L154,152 L162,218 L128,218 Z" fill="#78350F"/>`
+        : variant === 'scarf'
+          ? `<path d="M72,64 Q120,50 168,64 L184,198 Q152,214 132,192 L120,124 L108,210 Q82,222 58,200 Z" fill="${palette.fill}"/><circle cx="120" cy="92" r="9" fill="${palette.accent}"/>`
+          : `<path d="M86,64 Q120,78 154,64 L184,114 L164,122 L150,96 L146,122 L174,218 L66,218 L94,122 L90,96 L76,122 L56,114 Z" fill="${palette.fill}"/><line x1="94" y1="122" x2="146" y2="122" stroke="${palette.accent}" stroke-width="4"/>`;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240"><rect width="240" height="240" fill="${palette.bg}"/>${hanger}${shape}</svg>`;
+      return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+    }
     const colors = {
       bisht: { fill: '#1E293B', trim: '#C5A059', bg: '#FAF8F5' },
       pearl: { fill: '#0F172A', trim: '#E2E8F0', bg: '#F8FAFC' },
@@ -734,7 +749,7 @@
       ],
       categories: [
         { id: 'cat_abayas', name: 'Abayas' },
-        { id: 'cat_readymade', name: 'Sada / Ready-Made' },
+        { id: 'cat_readymade', name: 'Ready-Made' },
         { id: 'cat_clothing', name: 'Clothing' },
         { id: 'cat_accessories', name: 'Accessories' }
       ],
@@ -771,11 +786,14 @@
     if (!state.shop || typeof state.shop !== 'object') state.shop = {};
     state.shop.nextOrderNumber = Math.max(1, parseInt(state.shop.nextOrderNumber, 10) || 1);
     if (!Array.isArray(state.categories)) state.categories = [];
-    if (!state.categories.some(c => c.id === 'cat_readymade')) {
+    const existingReadyCat = state.categories.find(c => c.id === 'cat_readymade');
+    if (!existingReadyCat) {
       const idx = state.categories.findIndex(c => c.id === 'cat_abayas');
-      const item = { id: 'cat_readymade', name: 'Sada / Ready-Made' };
+      const item = { id: 'cat_readymade', name: 'Ready-Made' };
       if (idx >= 0) state.categories.splice(idx + 1, 0, item);
       else state.categories.push(item);
+    } else if (existingReadyCat.name === 'Sada / Ready-Made') {
+      existingReadyCat.name = 'Ready-Made';
     }
     if (!Array.isArray(state.products)) state.products = [];
     const hasReadyMade = state.products.some(p => p.categoryId !== 'cat_abayas');
@@ -3177,7 +3195,7 @@
           <div class="card">
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
               <input id="pos-search-inp" class="input" style="flex:1;min-width:170px;" value="${esc(posSearch)}"
-                placeholder="Search ready-made / Sada or scan barcode (Enter)..." />
+                placeholder="Search Ready-Made, Clothing, or scan barcode..." />
               <button class="btn btn-blue" onclick="app.openScannerModal()">📷 Scan Barcode</button>
               <button class="btn btn-outline" onclick="app.openPosBillsModal()">🧾 Bills (${db.retailSales.length})</button>
               <button class="btn btn-sm btn-outline-blue" onclick="app.openAddCategoryPrompt('pos')">+ Category</button>
@@ -3213,7 +3231,7 @@
                   <button class="btn btn-sm btn-outline-blue" onclick="event.stopPropagation();app.openBarcodePrinter('${p.id}')">Tag</button>
                 </div>
               </div>
-            `; }).join('') || `<div class="card muted" style="grid-column:1/-1;text-align:center;padding:24px;">No ready-made POS items found. Add Sada / Ready-Made or custom categories (bespoke model abayas stay in Bespoke Orders).</div>`}
+            `; }).join('') || `<div class="card muted" style="grid-column:1/-1;text-align:center;padding:24px;">No ready-made POS items found. Add Ready-Made, Clothing, or Accessories items.</div>`}
           </div>
         </div>
 

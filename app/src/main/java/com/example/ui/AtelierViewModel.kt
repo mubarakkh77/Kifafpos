@@ -39,9 +39,15 @@ import com.example.util.DueDateUtils
 import com.example.util.IntercomCallDto
 import com.example.util.IntercomManager
 import com.example.util.KotNotificationHelper
+import com.example.util.OpeningBalanceSuggestion
+import com.example.util.OrderAdvancePayModeStore
+import com.example.util.PaymentChannelAnalytics
+import com.example.util.ShiftLiveMetrics
+import com.example.util.ShiftRegisterStore
 import com.example.util.SketchAndImageUtils
 import com.example.util.SketchGuideType
 import com.example.util.SoundAlertHelper
+import com.example.util.StaffShiftRecord
 import com.example.util.WeeklyReminderRecord
 import com.example.util.WeeklyReminderStore
 import com.example.util.WorkTickStore
@@ -75,6 +81,7 @@ data class BespokeDraftState(
     val staffName: String = "Mubarak",
     val deliveryDate: String = AtelierPrintManager.defaultDueDateIso(10),
     val advancePaidInput: String = "0",
+    val advancePayMode: String = "Cash",
     val abayas: List<AbayaCardDraft> = listOf(AbayaCardDraft())
 )
 
@@ -91,6 +98,7 @@ data class ProductEditorState(
     val barcode: String = "",
     val name: String = "",
     val categoryId: String = "cat_abayas",
+    val readyMadeOnly: Boolean = false,
     val sellPrice: String = "",
     val sellPriceIncludesVat: Boolean = true,
     val buyCost: String = "",
@@ -285,6 +293,58 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     private val _appAccessLogs = MutableStateFlow(AppAccessLogStore.getAllLogs(application))
     val appAccessLogs: StateFlow<List<AppAccessRecord>> = _appAccessLogs.asStateFlow()
 
+    private fun currentShiftCompanyKey(): String {
+        return boundCompanyId.ifBlank {
+            getApplication<Application>()
+                .getSharedPreferences("kifaf_tenant_prefs", android.content.Context.MODE_PRIVATE)
+                .getString("bound_company_id", "")
+                .orEmpty()
+                .ifBlank { "default" }
+        }
+    }
+
+    private fun formatShiftInputAmount(amount: Double): String {
+        return if (amount == amount.toLong().toDouble()) {
+            amount.toLong().toString()
+        } else {
+            String.format(java.util.Locale.US, "%.2f", amount)
+        }
+    }
+
+    private val _shiftHistory = MutableStateFlow(
+        ShiftRegisterStore.getAllShifts(application, currentShiftCompanyKey())
+    )
+    val shiftHistory: StateFlow<List<StaffShiftRecord>> = _shiftHistory.asStateFlow()
+
+    val activeStaffOpenShift: StateFlow<StaffShiftRecord?> = combine(activeStaff, _shiftHistory) { staff, shifts ->
+        val sid = staff?.id ?: return@combine null
+        shifts.firstOrNull { it.staffId == sid && it.isOpen }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val activeStaffLastClosedShift: StateFlow<StaffShiftRecord?> = combine(activeStaff, _shiftHistory) { staff, shifts ->
+        val sid = staff?.id ?: return@combine null
+        shifts
+            .filter { it.staffId == sid && !it.isOpen && it.closingBalance != null }
+            .maxByOrNull { it.closedAtMillis ?: it.openedAtMillis }
+            ?: shifts
+                .filter { !it.isOpen && it.closingBalance != null }
+                .maxByOrNull { it.closedAtMillis ?: it.openedAtMillis }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val _pinOpeningBalanceInput = MutableStateFlow(
+        formatShiftInputAmount(
+            ShiftRegisterStore.getSuggestedOpeningBalance(
+                application,
+                currentShiftCompanyKey(),
+                "st1"
+            ).suggestedOpening
+        )
+    )
+    val pinOpeningBalanceInput: StateFlow<String> = _pinOpeningBalanceInput.asStateFlow()
+
+    private val _isShiftClosingDialogOpen = MutableStateFlow(false)
+    val isShiftClosingDialogOpen: StateFlow<Boolean> = _isShiftClosingDialogOpen.asStateFlow()
+
     private val themePrefs = application.getSharedPreferences("kifaf_theme_prefs", android.content.Context.MODE_PRIVATE)
     private val _isDarkTheme = MutableStateFlow(themePrefs.getBoolean("is_dark_theme", false))
     val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
@@ -306,7 +366,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         val ctx = getApplication<Application>()
         BackgroundAlertEngine.setMonitorEnabled(ctx, enabled)
         if (enabled) {
-            WorkshopMonitorService.startIfEnabled(ctx)
+            WorkshopMonitorService.startIfEnabled(ctx, allowForegroundService = true)
             emitToast("Lock-Screen & Closed-App Alerts Enabled")
         } else {
             WorkshopMonitorService.stop(ctx)
@@ -332,6 +392,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             repo.ensureSeeded()
             val switched = repo.bindCompanyTenant(company)
             boundCompanyId = company.id
+            _shiftHistory.value = ShiftRegisterStore.getAllShifts(getApplication(), currentShiftCompanyKey())
+            refreshPinOpeningBalanceSuggestion(_pinSelectedStaffId.value)
             if (switched) {
                 hasCompletedInitialSync = false
                 _docPrintOrder.value = null
@@ -556,11 +618,112 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // ==================== PIN AUTH ====================
+    // ==================== PIN AUTH & ACCOUNT SHIFT BALANCES ====================
+    private fun refreshPinOpeningBalanceSuggestion(staffId: String) {
+        val suggestion = ShiftRegisterStore.getSuggestedOpeningBalance(
+            context = getApplication(),
+            companyId = currentShiftCompanyKey(),
+            staffId = staffId
+        )
+        _pinOpeningBalanceInput.value = formatShiftInputAmount(suggestion.suggestedOpening)
+    }
+
+    fun getPinStaffBalanceSuggestion(staffId: String): OpeningBalanceSuggestion {
+        return ShiftRegisterStore.getSuggestedOpeningBalance(
+            context = getApplication(),
+            companyId = currentShiftCompanyKey(),
+            staffId = staffId
+        )
+    }
+
+    fun updatePinOpeningBalanceInput(input: String) {
+        _pinOpeningBalanceInput.value = input
+    }
+
+    fun getOrderAdvancePayMode(invoiceNo: String): String {
+        return OrderAdvancePayModeStore.getMode(getApplication(), currentShiftCompanyKey(), invoiceNo)
+    }
+
+    fun computeLiveMetricsForShift(shift: StaffShiftRecord?): ShiftLiveMetrics {
+        val opening = shift?.openingBalance ?: 0.0
+        val since = shift?.openedAtMillis ?: 0L
+        return PaymentChannelAnalytics.computeShiftMetrics(
+            openingBalance = opening,
+            sinceMillis = since,
+            orders = orders.value,
+            retailSales = retailSales.value,
+            expenses = expenses.value,
+            advanceModeLookup = { inv -> getOrderAdvancePayMode(inv) }
+        )
+    }
+
+    fun openShiftClosingDialog() {
+        _isShiftClosingDialogOpen.value = true
+    }
+
+    fun closeShiftClosingDialog() {
+        _isShiftClosingDialogOpen.value = false
+    }
+
+    fun updateActiveStaffOpeningBalance(openingInput: String) {
+        val staff = activeStaff.value ?: return
+        val amount = openingInput.toDoubleOrNull()?.coerceAtLeast(0.0)
+        if (amount == null) {
+            emitToast("Enter a valid Opening Balance amount")
+            return
+        }
+        _shiftHistory.value = ShiftRegisterStore.updateOpenShiftOpeningBalance(
+            context = getApplication(),
+            companyId = currentShiftCompanyKey(),
+            staffId = staff.id,
+            staffName = staff.name,
+            roleLabel = staff.roleLabel,
+            newOpeningBalance = amount
+        )
+        emitToast("Opening Balance updated to ${AtelierPrintManager.formatMoney(amount)}")
+    }
+
+    fun confirmCloseShift(
+        closingBalanceInput: String,
+        notes: String = "",
+        lockAccountAfterClose: Boolean = false
+    ) {
+        val staff = activeStaff.value ?: return
+        val closingBal = closingBalanceInput.toDoubleOrNull()?.coerceAtLeast(0.0)
+        if (closingBal == null) {
+            emitToast("Enter a valid Closing Balance amount")
+            return
+        }
+        val currentOpen = activeStaffOpenShift.value
+        val metrics = computeLiveMetricsForShift(currentOpen)
+        _shiftHistory.value = ShiftRegisterStore.closeShift(
+            context = getApplication(),
+            companyId = currentShiftCompanyKey(),
+            staffId = staff.id,
+            staffName = staff.name,
+            roleLabel = staff.roleLabel,
+            closingBalance = closingBal,
+            expectedCash = metrics.expectedCashInDrawer,
+            cashCollected = metrics.paymentBreakdown.totalCashCollected,
+            cardCollected = metrics.paymentBreakdown.totalCardCollected,
+            transferCollected = metrics.paymentBreakdown.totalTransferCollected,
+            cashExpenses = metrics.paymentBreakdown.expenseCash,
+            notes = notes
+        )
+        _isShiftClosingDialogOpen.value = false
+        emitToast("Shift closed for ${staff.name} • Closing Balance ${AtelierPrintManager.formatMoney(closingBal)}")
+        if (lockAccountAfterClose) {
+            openSwitchStaffOverlay()
+        }
+    }
+
     fun openSwitchStaffOverlay() {
+        val staffId = activeStaff.value?.id ?: "st1"
         _pinBuffer.value = ""
         _pinError.value = null
-        _pinSelectedStaffId.value = activeStaff.value?.id ?: "st1"
+        _pinSelectedStaffId.value = staffId
+        _shiftHistory.value = ShiftRegisterStore.getAllShifts(getApplication(), currentShiftCompanyKey())
+        refreshPinOpeningBalanceSuggestion(staffId)
         _isPinOverlayVisible.value = true
     }
 
@@ -568,6 +731,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         _pinSelectedStaffId.value = staffId
         _pinBuffer.value = ""
         _pinError.value = null
+        refreshPinOpeningBalanceSuggestion(staffId)
     }
 
     fun setKeepUnlocked(keep: Boolean) {
@@ -610,6 +774,12 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             _pinBuffer.value = ""
             return
         }
+        val requestedOpening = _pinOpeningBalanceInput.value.toDoubleOrNull()?.coerceAtLeast(0.0)
+            ?: ShiftRegisterStore.getSuggestedOpeningBalance(
+                getApplication(),
+                currentShiftCompanyKey(),
+                matched.id
+            ).suggestedOpening
         viewModelScope.launch {
             repo.setActiveStaff(matched.id)
             _pinSelectedStaffId.value = matched.id
@@ -617,13 +787,21 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             _pinError.value = null
             _isPinOverlayVisible.value = false
             _currentWorkspace.value = allowedWorkspacesForRole(matched.role).first()
+            _shiftHistory.value = ShiftRegisterStore.openOrResumeShift(
+                context = getApplication(),
+                companyId = currentShiftCompanyKey(),
+                staffId = matched.id,
+                staffName = matched.name,
+                roleLabel = matched.roleLabel,
+                openingBalance = requestedOpening
+            )
             val (accessRec, updatedAccessLogs) = AppAccessLogStore.recordOpen(
                 context = getApplication(),
                 staffName = matched.name,
                 roleLabel = matched.roleLabel
             )
             _appAccessLogs.value = updatedAccessLogs
-            emitToast("Welcome, ${matched.name}!")
+            emitToast("Welcome, ${matched.name}! Opening: ${AtelierPrintManager.formatMoney(requestedOpening)}")
             launch { repo.pushAppOpened(shopSettings.value.webhookUrl, accessRec) }
             syncCloudOrdersInternal(isManual = false)
         }
@@ -835,7 +1013,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         mobile: String? = null,
         staffName: String? = null,
         deliveryDate: String? = null,
-        advancePaidInput: String? = null
+        advancePaidInput: String? = null,
+        advancePayMode: String? = null
     ) {
         _bespokeDraft.update { d ->
             d.copy(
@@ -843,7 +1022,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 mobile = mobile ?: d.mobile,
                 staffName = staffName ?: d.staffName,
                 deliveryDate = deliveryDate ?: d.deliveryDate,
-                advancePaidInput = advancePaidInput ?: d.advancePaidInput
+                advancePaidInput = advancePaidInput ?: d.advancePaidInput,
+                advancePayMode = advancePayMode ?: d.advancePayMode
             )
         }
     }
@@ -1373,6 +1553,12 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 webhookUrl = shopSettings.value.webhookUrl,
                 nextOrderNumber = nextOrderNumToSave
             )
+            OrderAdvancePayModeStore.setMode(
+                context = context,
+                companyId = currentShiftCompanyKey(),
+                invoiceNo = order.invoiceNo,
+                mode = draft.advancePayMode
+            )
             onOrderSyncedToCloud?.invoke(
                 order,
                 finalizedItems.size,
@@ -1781,21 +1967,29 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     fun openProductEditor(
         product: ProductEntity? = null,
         prefillBarcode: String? = null,
-        defaultCategoryId: String = "cat_abayas"
+        defaultCategoryId: String = "cat_abayas",
+        readyMadeOnly: Boolean = false
     ) {
         if (activeStaff.value?.role != "admin") {
             emitToast("Only Owner / Admin can edit catalog & cost")
             return
         }
         if (product == null) {
-            val catId = categories.value.firstOrNull { it.id == defaultCategoryId }?.id
-                ?: categories.value.firstOrNull()?.id
-                ?: defaultCategoryId
+            val preferredCat = if (readyMadeOnly && defaultCategoryId == "cat_abayas") {
+                "cat_readymade"
+            } else {
+                defaultCategoryId
+            }
+            val pool = if (readyMadeOnly) categories.value.filter { it.id != "cat_abayas" } else categories.value
+            val catId = pool.firstOrNull { it.id == preferredCat }?.id
+                ?: pool.firstOrNull()?.id
+                ?: preferredCat
             _productEditor.value = ProductEditorState(
                 isOpen = true,
                 modelNumber = nextModelNumber(catId),
                 barcode = prefillBarcode?.trim()?.takeIf { it.isNotEmpty() } ?: nextBarcodeNumber(),
-                categoryId = catId
+                categoryId = catId,
+                readyMadeOnly = readyMadeOnly
             )
         } else {
             val inclSell = kotlin.math.round(product.sellPrice * 1.05 * 100.0) / 100.0
@@ -2196,6 +2390,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             _workTickOptions.value = WorkTickStore.getAllOptions(getApplication())
             _customerCallLogs.value = CustomerCallLogStore.getAllCalls(getApplication())
             _appAccessLogs.value = AppAccessLogStore.getAllLogs(getApplication())
+            _shiftHistory.value = ShiftRegisterStore.getAllShifts(getApplication(), currentShiftCompanyKey())
             resetBespokeDraft()
             emitToast(
                 "Backup restored: ${summary.ordersCount} orders, ${summary.productsCount} catalog items, ${summary.retailSalesCount} POS bills!"

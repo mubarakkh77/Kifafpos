@@ -104,6 +104,10 @@ object FullBackupManager {
             put("workTickOptions", WorkTickStore.exportJsonArray(context))
             put("callLogs", CustomerCallLogStore.exportJsonArray(context))
             put("appAccessLogs", AppAccessLogStore.exportJsonArray(context))
+            val companyKey = context.getSharedPreferences("kifaf_tenant_prefs", Context.MODE_PRIVATE)
+                .getString("bound_company_id", "").orEmpty().ifBlank { "default" }
+            put("shiftHistory", ShiftRegisterStore.exportJsonArray(context, companyKey))
+            put("orderAdvancePayModes", OrderAdvancePayModeStore.exportJsonObject(context, companyKey))
             put(
                 "staff",
                 JSONArray().apply {
@@ -701,6 +705,10 @@ object FullBackupManager {
             WorkTickStore.importJsonArray(context, root.optJSONArray("workTickOptions"))
             CustomerCallLogStore.importJsonArray(context, root.optJSONArray("callLogs"))
             AppAccessLogStore.importJsonArray(context, root.optJSONArray("appAccessLogs"))
+            val companyKey = context.getSharedPreferences("kifaf_tenant_prefs", Context.MODE_PRIVATE)
+                .getString("bound_company_id", "").orEmpty().ifBlank { "default" }
+            ShiftRegisterStore.importJsonArray(context, companyKey, root.optJSONArray("shiftHistory"))
+            OrderAdvancePayModeStore.importJsonObject(context, companyKey, root.optJSONObject("orderAdvancePayModes"))
             repo.ensureSeeded()
             summary
         }

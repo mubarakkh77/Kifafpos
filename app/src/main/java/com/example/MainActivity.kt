@@ -145,6 +145,7 @@ import com.example.util.AtelierPrintManager
 import com.example.util.DocPrintTab
 import com.example.util.KotNotificationHelper
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import java.io.File
@@ -165,7 +166,21 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        WorkshopMonitorService.startIfEnabled(this)
+        WorkshopMonitorService.startIfEnabled(this, allowForegroundService = false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val hasSignedInUser = runCatching {
+            val appCtx = applicationContext
+            if (FirebaseApp.getApps(appCtx).isEmpty()) {
+                FirebaseApp.initializeApp(appCtx)
+            }
+            FirebaseApp.getApps(appCtx).isNotEmpty() && Firebase.auth.currentUser != null
+        }.getOrDefault(false)
+        if (hasSignedInUser) {
+            WorkshopMonitorService.startIfEnabled(this, allowForegroundService = true)
+        }
     }
 }
 
@@ -173,6 +188,52 @@ class MainActivity : ComponentActivity() {
 fun KifafCloudRoot(atelierVm: AtelierViewModel, isDarkTheme: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val firebaseInitError = remember(context) {
+        runCatching {
+            val appCtx = context.applicationContext
+            if (FirebaseApp.getApps(appCtx).isEmpty()) {
+                FirebaseApp.initializeApp(appCtx)
+            }
+            check(FirebaseApp.getApps(appCtx).isNotEmpty()) {
+                "Cloud configuration is missing in this APK build."
+            }
+            Firebase.auth
+            null as String?
+        }.getOrElse { err ->
+            err.localizedMessage ?: "Failed to initialize cloud services."
+        }
+    }
+
+    if (firebaseInitError != null) {
+        val kc = LocalKifafColors.current
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(kc.pageBg)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Startup Configuration Error",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 18.sp,
+                    color = kc.textPrimary
+                )
+                Text(
+                    text = firebaseInitError,
+                    fontSize = 13.sp,
+                    color = kc.textMuted,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+        return
+    }
+
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val currentUser by remember { Firebase.auth.authStateFlow() }
         .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
@@ -184,26 +245,66 @@ fun KifafCloudRoot(atelierVm: AtelierViewModel, isDarkTheme: Boolean) {
     }
 
     key(user.uid) {
-        val tenantVm: TenantViewModel = viewModel(
-            key = user.uid,
-            factory = viewModelFactory {
-                initializer {
-                    val appCtx = context.applicationContext
-                    val dbId = appCtx.getString(R.string.firestore_database_id)
-                    val repo = TenantRepository(
-                        db = FirebaseFirestore.getInstance(dbId),
-                        auth = Firebase.auth
+        val dbInitResult = remember(user.uid) {
+            runCatching {
+                val appCtx = context.applicationContext
+                val dbId = appCtx.getString(R.string.firestore_database_id)
+                FirebaseFirestore.getInstance(dbId)
+            }
+        }
+        val firestore = dbInitResult.getOrNull()
+        if (firestore == null) {
+            val kc = LocalKifafColors.current
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(kc.pageBg)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Cloud Database Unavailable",
+                        fontWeight = FontWeight.Black,
+                        fontSize = 18.sp,
+                        color = kc.textPrimary
                     )
-                    TenantViewModel(
-                        repo = repo,
-                        currentUserId = user.uid,
-                        userEmail = user.email.orEmpty(),
-                        userDisplayName = user.displayName.orEmpty(),
-                        userEmailVerified = user.isEmailVerified
+                    Text(
+                        text = dbInitResult.exceptionOrNull()?.localizedMessage
+                            ?: "Unable to connect to Firestore.",
+                        fontSize = 13.sp,
+                        color = kc.textMuted,
+                        textAlign = TextAlign.Center
                     )
+                    OutlinedButton(
+                        onClick = { signOutFromCloud(credentialManager = credentialManager, scope = scope) }
+                    ) {
+                        Text("Sign Out")
+                    }
                 }
             }
-        )
+        } else {
+            val tenantVm: TenantViewModel = viewModel(
+                key = user.uid,
+                factory = viewModelFactory {
+                    initializer {
+                        val repo = TenantRepository(
+                            db = firestore,
+                            auth = Firebase.auth
+                        )
+                        TenantViewModel(
+                            repo = repo,
+                            currentUserId = user.uid,
+                            userEmail = user.email.orEmpty(),
+                            userDisplayName = user.displayName.orEmpty(),
+                            userEmailVerified = user.isEmailVerified
+                        )
+                    }
+                }
+            )
 
         val sessionState by tenantVm.sessionState.collectAsStateWithLifecycle()
         val userCompanies by tenantVm.userCompanies.collectAsStateWithLifecycle()
@@ -322,6 +423,7 @@ fun KifafCloudRoot(atelierVm: AtelierViewModel, isDarkTheme: Boolean) {
                 )
             }
         }
+        }
     }
 }
 
@@ -404,7 +506,7 @@ fun KifafAtelierApp(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            WorkshopMonitorService.startIfEnabled(context)
+            WorkshopMonitorService.startIfEnabled(context, allowForegroundService = true)
         }
     }
 
@@ -489,7 +591,13 @@ fun KifafAtelierApp(
                     onToggleTheme = vm::toggleTheme,
                     onOpenClients = { showCustomerDirectoryPopup = true },
                     onOpenIntercom = vm::openIntercom,
-                    onOpenAddModel = { vm.openProductEditor(null) },
+                    onOpenAddModel = {
+                        if (workspace == AtelierWorkspace.POS) {
+                            vm.openProductEditor(null, defaultCategoryId = "cat_readymade", readyMadeOnly = true)
+                        } else {
+                            vm.openProductEditor(null)
+                        }
+                    },
                     onOpenBarcodes = { vm.openBarcodePrinter(null) },
                     onOpenDashboard = { vm.navigateTo(AtelierWorkspace.DASHBOARD) },
                     onOpenSettings = { vm.navigateTo(AtelierWorkspace.SETTINGS) },
@@ -667,10 +775,10 @@ fun KifafAtelierApp(
                             onClearCart = vm::clearCart,
                             onPayModeChange = vm::setCartPayMode,
                             onCheckout = vm::checkoutRetailCart,
-                            onOpenAddModel = if (isAdmin) { { vm.openProductEditor(null, defaultCategoryId = "cat_readymade") } } else null,
+                            onOpenAddModel = if (isAdmin) { { vm.openProductEditor(null, defaultCategoryId = "cat_readymade", readyMadeOnly = true) } } else null,
                             onOpenBarcodeForProduct = { id -> vm.openBarcodePrinter(id) },
                             onScanBarcodeToCart = vm::scanBarcodeToCart,
-                            onAddModelWithBarcode = if (isAdmin) { { code -> vm.openProductEditor(null, code, defaultCategoryId = "cat_readymade") } } else null,
+                            onAddModelWithBarcode = if (isAdmin) { { code -> vm.openProductEditor(null, code, defaultCategoryId = "cat_readymade", readyMadeOnly = true) } } else null,
                             onViewSaleReceipt = vm::openPosSaleReceipt,
                             onRefundSale = vm::refundRetailSale,
                             onDeleteSale = vm::deleteRetailSale

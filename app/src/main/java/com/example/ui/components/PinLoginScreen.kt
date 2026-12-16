@@ -55,6 +55,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.text.input.KeyboardType
 import com.example.R
 import com.example.data.AppAccessRecord
 import com.example.data.ShopSettingsEntity
@@ -66,6 +70,8 @@ import com.example.ui.theme.LocalKifafColors
 import com.example.ui.theme.NavyObsidian
 import com.example.ui.theme.NavySlate
 import com.example.ui.theme.PureWhite
+import com.example.util.AtelierPrintManager
+import com.example.util.OpeningBalanceSuggestion
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -78,6 +84,9 @@ fun PinLoginScreen(
     pinError: String?,
     keepUnlocked: Boolean,
     lastOpenedRecord: AppAccessRecord? = null,
+    openingBalanceInput: String = "0",
+    balanceSuggestion: OpeningBalanceSuggestion? = null,
+    onOpeningBalanceChange: (String) -> Unit = {},
     onSelectStaff: (String) -> Unit,
     onDigit: (Char) -> Unit,
     onBackspace: () -> Unit,
@@ -276,7 +285,134 @@ fun PinLoginScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Per-Account Opening & Last Closing Balance Card
+                val lastCloseAmt = balanceSuggestion?.lastClosingBalance ?: 0.0
+                val openShiftNow = balanceSuggestion?.activeOpenShift
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pin_balance_card"),
+                    shape = RoundedCornerShape(12.dp),
+                    color = kc.cardBg,
+                    border = BorderStroke(1.2.dp, BurnishedGold.copy(alpha = 0.6f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "LAST CLOSING BALANCE",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = kc.goldText
+                                )
+                                Text(
+                                    text = AtelierPrintManager.formatMoney(lastCloseAmt),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = kc.textPrimary
+                                )
+                                val subLabel = balanceSuggestion?.lastClosedByLabel ?: "No closed shift yet"
+                                Text(
+                                    text = subLabel,
+                                    fontSize = 10.sp,
+                                    color = kc.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (openShiftNow != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = kc.emeraldSoft,
+                                    border = BorderStroke(1.dp, kc.emerald)
+                                ) {
+                                    Text(
+                                        text = "Shift Open",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = kc.emerald,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = openingBalanceInput,
+                            onValueChange = onOpeningBalanceChange,
+                            label = {
+                                Text(
+                                    if (openShiftNow != null) "Current Opening Balance (AED)"
+                                    else "Today's Opening Balance (AED)"
+                                )
+                            },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = kc.subtleBg,
+                                unfocusedContainerColor = kc.subtleBg,
+                                focusedBorderColor = BurnishedGold,
+                                unfocusedBorderColor = kc.slateBorder
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("pin_opening_balance_input")
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val quickPresets = buildList {
+                                if (balanceSuggestion?.lastClosingBalance != null) {
+                                    val v = balanceSuggestion.lastClosingBalance
+                                    val fmt = if (v == v.toLong().toDouble()) v.toLong().toString() else String.format(java.util.Locale.US, "%.2f", v)
+                                    add("Last: $fmt" to fmt)
+                                }
+                                add("0" to "0")
+                                add("200" to "200")
+                                add("500" to "500")
+                            }
+                            quickPresets.forEach { (label, valStr) ->
+                                val selected = openingBalanceInput.trim() == valStr
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onOpeningBalanceChange(valStr) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (selected) kc.amberSoft else kc.elevatedSlateBg,
+                                    border = BorderStroke(1.dp, if (selected) BurnishedGold else kc.slateBorder)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected) kc.amberOnSoft else kc.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = "Enter 4-Digit PIN for ${selectedStaff?.name ?: "Staff"}",
                     style = MaterialTheme.typography.bodySmall,
@@ -439,8 +575,8 @@ fun PinLoginScreen(
                         .testTag("pin_submit_button"),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = GoldDark,
-                        contentColor = PureWhite
+                        containerColor = if (kc.isDark) BurnishedGold else GoldDark,
+                        contentColor = if (kc.isDark) NavyObsidian else PureWhite
                     ),
                     contentPadding = PaddingValues(horizontal = 16.dp)
                 ) {
@@ -460,7 +596,10 @@ fun PinLoginScreen(
                     Checkbox(
                         checked = keepUnlocked,
                         onCheckedChange = onToggleKeepUnlocked,
-                        colors = CheckboxDefaults.colors(checkedColor = GoldDark)
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = if (kc.isDark) BurnishedGold else GoldDark,
+                            checkmarkColor = if (kc.isDark) NavyObsidian else PureWhite
+                        )
                     )
                     Text(
                         text = "Keep unlocked during this session",

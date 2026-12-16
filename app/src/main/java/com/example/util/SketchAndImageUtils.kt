@@ -452,4 +452,129 @@ object SketchAndImageUtils {
         val sketchPath = saveBitmap(context, sketchBmp, "sample_${modelCode}_sketch.png", asPng = true)
         photoPath to sketchPath
     }
+
+    /**
+     * Generates clean boutique Ready-Made / Clothing / Accessories card artwork for POS items.
+     */
+    suspend fun generateSampleReadyMadeAsset(
+        context: Context,
+        variant: String,
+        modelCode: String
+    ): String = withContext(Dispatchers.IO) {
+        val bmp = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val (bgHex, primaryHex, accentHex) = when (variant) {
+            "coord" -> Triple("#FFFBEB", "#B45309", "#F59E0B")
+            "scarf" -> Triple("#FFF1F2", "#BE123C", "#D4AF37")
+            else -> Triple("#F0FDFA", "#0F766E", "#C5A059")
+        }
+        canvas.drawColor(Color.parseColor(bgHex))
+
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor(primaryHex)
+        }
+        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.parseColor(accentHex)
+            strokeWidth = 4f
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        // Hanger hook
+        val hanger = Path().apply {
+            moveTo(120f, 24f)
+            quadTo(132f, 16f, 130f, 32f)
+            lineTo(120f, 42f)
+            lineTo(74f, 64f)
+            lineTo(166f, 64f)
+            lineTo(120f, 42f)
+        }
+        canvas.drawPath(hanger, accentPaint)
+
+        when (variant) {
+            "coord" -> {
+                // Two-piece co-ord tunic + pleated trousers
+                val topPath = Path().apply {
+                    moveTo(76f, 64f)
+                    lineTo(164f, 64f)
+                    lineTo(188f, 118f)
+                    lineTo(164f, 126f)
+                    lineTo(152f, 92f)
+                    lineTo(156f, 148f)
+                    lineTo(84f, 148f)
+                    lineTo(88f, 92f)
+                    lineTo(76f, 126f)
+                    lineTo(52f, 118f)
+                    close()
+                }
+                canvas.drawPath(topPath, fillPaint)
+                val pantPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = Color.parseColor("#78350F")
+                }
+                val leftLeg = Path().apply {
+                    moveTo(86f, 152f)
+                    lineTo(117f, 152f)
+                    lineTo(112f, 218f)
+                    lineTo(78f, 218f)
+                    close()
+                }
+                val rightLeg = Path().apply {
+                    moveTo(123f, 152f)
+                    lineTo(154f, 152f)
+                    lineTo(162f, 218f)
+                    lineTo(128f, 218f)
+                    close()
+                }
+                canvas.drawPath(leftLeg, pantPaint)
+                canvas.drawPath(rightLeg, pantPaint)
+            }
+            "scarf" -> {
+                // Draped silk sheila / scarf + gold pin
+                val drapeBack = Path().apply {
+                    moveTo(72f, 64f)
+                    quadTo(120f, 50f, 168f, 64f)
+                    lineTo(184f, 198f)
+                    quadTo(152f, 214f, 132f, 192f)
+                    lineTo(120f, 124f)
+                    lineTo(108f, 210f)
+                    quadTo(82f, 222f, 58f, 200f)
+                    close()
+                }
+                canvas.drawPath(drapeBack, fillPaint)
+                canvas.drawCircle(
+                    120f,
+                    92f,
+                    9f,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.FILL
+                        color = Color.parseColor(accentHex)
+                    }
+                )
+            }
+            else -> {
+                // Ready-made pleated maxi dress with belted waist
+                val dressPath = Path().apply {
+                    moveTo(86f, 64f)
+                    quadTo(120f, 78f, 154f, 64f)
+                    lineTo(184f, 114f)
+                    lineTo(164f, 122f)
+                    lineTo(150f, 96f)
+                    lineTo(146f, 122f)
+                    lineTo(174f, 218f)
+                    lineTo(66f, 218f)
+                    lineTo(94f, 122f)
+                    lineTo(90f, 96f)
+                    lineTo(76f, 122f)
+                    lineTo(56f, 114f)
+                    close()
+                }
+                canvas.drawPath(dressPath, fillPaint)
+                canvas.drawLine(94f, 122f, 146f, 122f, accentPaint)
+            }
+        }
+
+        saveBitmap(context, bmp, "sample_rm_${modelCode}_photo.png", asPng = true)
+    }
 }

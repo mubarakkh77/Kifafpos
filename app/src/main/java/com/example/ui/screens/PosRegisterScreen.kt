@@ -210,7 +210,7 @@ fun PosRegisterScreen(
                             .testTag("pos_search_input"),
                         placeholder = {
                             Text(
-                                "Search Model, Barcode, or Scan...",
+                                "Search Ready-Made, Barcode, or Scan...",
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -335,6 +335,32 @@ fun PosRegisterScreen(
                             )
                         }
                     }
+                    if (onOpenAddModel != null) {
+                        Surface(
+                            modifier = Modifier
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable(onClick = onOpenAddModel)
+                                .testTag("pos_add_readymade_btn"),
+                            shape = RoundedCornerShape(999.dp),
+                            color = kc.emeraldSoft,
+                            border = BorderStroke(1.dp, kc.emerald)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = "Add Ready-Made Item", tint = kc.emerald, modifier = Modifier.size(15.dp))
+                                Text(
+                                    text = "Ready-Made",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = kc.emerald
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -354,7 +380,7 @@ fun PosRegisterScreen(
                             Spacer(modifier = Modifier.height(8.dp))
                             Text("No Ready-Made items found", fontWeight = FontWeight.Bold, color = kc.textPrimary)
                             Text(
-                                "Bespoke Abaya models are in Tailoring Orders • POS sells Ready-Made only",
+                                "POS sells Ready-Made, Clothing & Accessories items",
                                 fontSize = 11.sp,
                                 color = kc.textMuted,
                                 textAlign = TextAlign.Center

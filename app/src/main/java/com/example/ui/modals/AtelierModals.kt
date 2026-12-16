@@ -614,7 +614,10 @@ fun ProductEditorDialog(
     var showAddCatDialog by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
 
-    val isAbayaCategory = state.categoryId == "cat_abayas"
+    val visibleCategories = remember(categories, state.readyMadeOnly) {
+        if (state.readyMadeOnly) categories.filter { it.id != "cat_abayas" } else categories
+    }
+    val isAbayaCategory = !state.readyMadeOnly && state.categoryId == "cat_abayas"
     val previewPhotoBmp = remember(state.photoBitmap, state.photoPath) {
         state.photoBitmap ?: state.photoPath.takeIf { it.isNotBlank() && File(it).exists() }?.let {
             BitmapFactory.decodeFile(it)
@@ -651,8 +654,9 @@ fun ProductEditorDialog(
                     Text(
                         when {
                             state.editId != null -> "Edit ${state.modelNumber}"
+                            state.readyMadeOnly -> "Add Ready-Made Item"
                             isAbayaCategory -> "Add Abaya Model"
-                            else -> "Add Accessory / Product"
+                            else -> "Add Ready-Made / Product"
                         },
                         fontWeight = FontWeight.Black,
                         fontSize = 15.sp,
@@ -669,7 +673,7 @@ fun ProductEditorDialog(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Prominent Category Selector (Abayas vs Clothing vs Accessories)
+                    // Prominent Category Selector
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Category *", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = kc.textPrimary)
                         Row(
@@ -678,7 +682,7 @@ fun ProductEditorDialog(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            categories.forEach { cat ->
+                            visibleCategories.forEach { cat ->
                                 val selected = cat.id == state.categoryId
                                 Surface(
                                     modifier = Modifier
@@ -752,7 +756,7 @@ fun ProductEditorDialog(
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = kc.textMuted)
                                         Text(
-                                            if (isAbayaCategory) "Upload Abaya Photo" else "Upload Accessory Photo",
+                                            if (isAbayaCategory) "Upload Abaya Photo" else "Upload Item Photo",
                                             fontSize = 11.sp,
                                             color = kc.textMuted
                                         )
@@ -854,7 +858,7 @@ fun ProductEditorDialog(
                     OutlinedTextField(
                         value = state.name,
                         onValueChange = { v -> onUpdateState { it.copy(name = v) } },
-                        label = { Text(if (isAbayaCategory) "Abaya Model Name *" else "Accessory / Product Name *") },
+                        label = { Text(if (isAbayaCategory) "Abaya Model Name *" else "Item / Product Name *") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("product_name_input")
                     )
@@ -932,11 +936,13 @@ fun ProductEditorDialog(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(modifier = Modifier.weight(1f)) {
-                            val catName = categories.firstOrNull { it.id == state.categoryId }?.name ?: "Abayas"
+                            val catName = visibleCategories.firstOrNull { it.id == state.categoryId }?.name
+                                ?: visibleCategories.firstOrNull()?.name
+                                ?: "Ready-Made"
                             OutlinedTextField(value = catName, onValueChange = {}, readOnly = true, label = { Text("Category") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             Box(modifier = Modifier.matchParentSize().clickable { catMenuOpen = true })
                             DropdownMenu(expanded = catMenuOpen, onDismissRequest = { catMenuOpen = false }) {
-                                categories.forEach { cat ->
+                                visibleCategories.forEach { cat ->
                                     DropdownMenuItem(text = { Text(cat.name) }, onClick = {
                                         onUpdateState { it.copy(categoryId = cat.id) }
                                         catMenuOpen = false
@@ -1178,10 +1184,10 @@ fun BarcodePrinterDialog(
                 ) {
                     Box {
                         OutlinedTextField(
-                            value = selectedProd?.let { "${it.modelNumber} — ${it.name}" } ?: "Select Model",
+                            value = selectedProd?.let { "${it.modelNumber} — ${it.name}" } ?: "Select Item / Model",
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Select Abaya Model") },
+                            label = { Text("Select Item / Model") },
                             modifier = Modifier.fillMaxWidth()
                         )
                         Box(modifier = Modifier.matchParentSize().clickable { modelMenuOpen = true })

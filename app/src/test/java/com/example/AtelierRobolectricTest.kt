@@ -24,14 +24,19 @@ import com.example.data.BespokeAbayaItem
 import com.example.data.CloudSyncService
 import com.example.data.DEFAULT_WEBHOOK_URL
 import com.example.data.ExpenseEntity
+import com.example.data.CategoryEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
+import com.example.data.ProductEntity
 import com.example.data.RetailCartItem
 import com.example.data.RetailSaleEntity
 import com.example.data.ShopSettingsEntity
 import com.example.data.UaeMeasurements
+import com.example.ui.ProductEditorState
+import com.example.ui.modals.ProductEditorDialog
 import com.example.ui.screens.CompanyActivationScreen
 import com.example.ui.screens.CompanyLockedScreen
+import com.example.ui.screens.PosRegisterScreen
 import com.example.ui.theme.KifafCoutureTheme
 import com.example.util.CustomerCallLogStore
 import com.example.util.HtmlReplicaExporter
@@ -415,5 +420,146 @@ class AtelierRobolectricTest {
         )
         assertEquals("507654321", entry?.normalizedDigits)
         assertEquals(1, logs.size)
+    }
+
+    @Test
+    fun repositoryEnsureSeeded_providesNonAbayaReadyMadeCatalogForPos() = runTest {
+        val db = AppDatabase.getInstance(context)
+        val dao = db.atelierDao()
+        val repo = AtelierRepository(context, dao, CloudSyncService())
+
+        dao.clearOrders()
+        // Trigger seeding on fresh/existing database and inspect POS-eligible products
+        repo.ensureSeeded()
+
+        val categories = dao.getCategoriesOnce()
+        val readyCat = categories.firstOrNull { it.id == "cat_readymade" }
+        assertEquals("Ready-Made", readyCat?.name)
+
+        val posProducts = dao.getProductsOnce().filter { it.categoryId != "cat_abayas" }
+        assertTrue(posProducts.isNotEmpty())
+        assertTrue(posProducts.none { it.name.contains("Abaya", ignoreCase = true) })
+        assertTrue(posProducts.any { it.categoryId == "cat_readymade" })
+        assertTrue(posProducts.any { it.categoryId == "cat_clothing" })
+        assertTrue(posProducts.any { it.categoryId == "cat_accessories" })
+    }
+
+    @Test
+    fun posRegisterScreen_excludesAbayaCategoryAndAbayaProducts() {
+        val categories = listOf(
+            CategoryEntity("cat_abayas", "Abayas", 0xFF0F172AL),
+            CategoryEntity("cat_readymade", "Ready-Made", 0xFF0F766EL),
+            CategoryEntity("cat_clothing", "Clothing", 0xFFB45309L),
+            CategoryEntity("cat_accessories", "Accessories", 0xFFBE123CL)
+        )
+        val products = listOf(
+            ProductEntity("p1", "KFF-101", "890100101", "Royal Nada Bisht", "Royal Nada", "cat_abayas", 750.0, 340.0, 5.0, 10, true, "", ""),
+            ProductEntity("rm1", "RM-101", "890200101", "Ready-Made Maxi Dress", "Soft Crepe", "cat_readymade", 280.0, 120.0, 5.0, 15, true, "", ""),
+            ProductEntity("rm2", "RM-102", "890200102", "Ready-Made Linen Co-ord Set", "Emirati Linen", "cat_clothing", 320.0, 140.0, 5.0, 12, true, "", "")
+        )
+        var addedItemClicked = false
+
+        composeTestRule.setContent {
+            KifafCoutureTheme {
+                PosRegisterScreen(
+                    isExpandedWidth = false,
+                    shop = ShopSettingsEntity(),
+                    products = products,
+                    categories = categories,
+                    retailSales = emptyList(),
+                    searchQuery = "",
+                    selectedCategoryId = "all",
+                    cartItems = emptyList(),
+                    cartPayMode = "Cash",
+                    canManageBills = true,
+                    parseSaleItems = { emptyList() },
+                    onSearchChange = {},
+                    onCategorySelect = {},
+                    onAddCategory = {},
+                    onAddToCart = {},
+                    onChangeCartQty = { _, _ -> },
+                    onClearCart = {},
+                    onPayModeChange = {},
+                    onCheckout = {},
+                    onOpenAddModel = { addedItemClicked = true },
+                    onOpenBarcodeForProduct = {},
+                    onScanBarcodeToCart = { null },
+                    onAddModelWithBarcode = {},
+                    onViewSaleReceipt = {},
+                    onRefundSale = { _, _ -> },
+                    onDeleteSale = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Abayas").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("product_tile_KFF-101").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("product_tile_RM-101").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("product_tile_RM-102").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("pos_add_readymade_btn").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(addedItemClicked)
+    }
+
+    @Test
+    fun productEditorDialog_whenReadyMadeOnly_hidesAbayaCategoryAndSketchTools() {
+        val categories = listOf(
+            CategoryEntity("cat_abayas", "Abayas", 0xFF0F172AL),
+            CategoryEntity("cat_readymade", "Ready-Made", 0xFF0F766EL),
+            CategoryEntity("cat_clothing", "Clothing", 0xFFB45309L),
+            CategoryEntity("cat_accessories", "Accessories", 0xFFBE123CL)
+        )
+        composeTestRule.setContent {
+            KifafCoutureTheme {
+                ProductEditorDialog(
+                    state = ProductEditorState(
+                        isOpen = true,
+                        modelNumber = "RM-104",
+                        barcode = "890200104",
+                        categoryId = "cat_readymade",
+                        readyMadeOnly = true
+                    ),
+                    categories = categories,
+                    nextModelNumber = { "RM-105" },
+                    nextBarcodeNumber = { "890200105" },
+                    onUpdateState = {},
+                    onAddCategory = {},
+                    onPickPhoto = {},
+                    onPickCustomPng = {},
+                    onSliderChange = {},
+                    onSave = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Add Ready-Made Item").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("product_cat_cat_abayas").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("product_cat_cat_readymade").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("product_cat_cat_clothing").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("product_cat_cat_accessories").assertIsDisplayed()
+    }
+
+    @Test
+    fun mainActivity_coldLaunchLifecycle_completesWithoutCrashing() {
+        val controller = org.robolectric.Robolectric.buildActivity(MainActivity::class.java)
+            .create()
+            .start()
+            .resume()
+            .visible()
+        val activity = controller.get()
+        assertFalse(activity.isFinishing)
+        assertFalse(activity.isDestroyed)
+
+        // Ensure background monitor service can also start & stop cleanly without crashing
+        val serviceController = org.robolectric.Robolectric.buildService(com.example.sync.WorkshopMonitorService::class.java)
+            .create()
+            .startCommand(0, 1)
+        serviceController.destroy()
+
+        controller.pause().stop().destroy()
     }
 }

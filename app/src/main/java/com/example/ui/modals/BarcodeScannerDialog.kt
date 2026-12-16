@@ -456,7 +456,7 @@ fun BarcodeScannerDialog(
                                         ) {
                                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Add Model", fontSize = 11.sp)
+                                            Text("Add Item", fontSize = 11.sp)
                                         }
                                     }
                                 }
@@ -474,7 +474,7 @@ fun BarcodeScannerDialog(
                         OutlinedTextField(
                             value = manualBarcode,
                             onValueChange = { manualBarcode = it },
-                            placeholder = { Text("Type Barcode or Model # (e.g. 890100101)", fontSize = 12.sp) },
+                            placeholder = { Text("Type Barcode or Item # (e.g. 890200101)", fontSize = 12.sp) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(
